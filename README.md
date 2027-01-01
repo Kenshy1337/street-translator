@@ -2,13 +2,20 @@
 
 Живой переводчик уличной речи для iPhone и AirPods: слушает людей вокруг и говорит перевод в наушники примерно с той же громкостью, с какой звучал оригинал.
 
-## Веб-версия, без Mac
+## Установка на iPhone без компьютера (iOS 27+)
+
+1. Поставь SideInstaller с официального сайта [sideinstaller.net](https://sideinstaller.net). Копии с других сайтов могут украсть Apple ID.
+2. Скачай `StreetTranslator.ipa` из [последнего релиза](https://github.com/Kenshy1337/street-translator/releases/latest) и установи его через SideInstaller.
+
+Сборку делает GitHub: **Actions → Build → Run workflow**.
+
+## Веб-версия
 
 `docs/index.html` открывается в Safari на iPhone и умеет то же самое. Публикация: **Settings → Pages → Deploy from a branch → main → /docs → Save**. На бесплатном GitHub Pages работает только в публичных репозиториях.
 
 Ограничения: экран должен быть включён, а качество звука в AirPods зависит от того, какой микрофон выберет Safari. Ключ хранится в браузере и в репозиторий не попадает.
 
-## Приложение для iPhone: как запустить
+## Сборка на Mac
 
 Нужны Mac с Xcode 16 или новее, iPhone с iOS 17+, наушники и [ключ Gemini API](https://aistudio.google.com/apikey).
 

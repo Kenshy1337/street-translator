@@ -16,6 +16,10 @@ jobs:
           xcodebuild -version
           xcodebuild -project StreetTranslator.xcodeproj -target StreetTranslator -sdk iphoneos \
             -configuration Release SYMROOT="$PWD/out" CODE_SIGNING_ALLOWED=NO build | grep -E "error|warning: |BUILD"
+          PLIST=out/Release-iphoneos/StreetTranslator.app/Info.plist
+          # Без этих ключей приложение молчит в фоне или падает при включении микрофона.
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:0" "$PLIST" | grep -qx audio
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$PLIST"
           mkdir -p Payload && cp -R out/Release-iphoneos/StreetTranslator.app Payload/
           zip -qry StreetTranslator.ipa Payload && ls -lh StreetTranslator.ipa
       - name: Screenshot
