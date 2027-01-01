@@ -47,18 +47,18 @@ final class PlaybackTests: XCTestCase {
 
     private func makeEngine() throws -> AVAudioEngine {
         let engine = AVAudioEngine()
-        try engine.enableManualRenderingMode(.offline, format: SpeechChannel.voiceFormat, maximumFrameCount: 480)
+        try engine.enableManualRenderingMode(.offline, format: TranslationLine.voiceFormat, maximumFrameCount: 480)
         return engine
     }
 
-    private func makeChannel(_ server: MockGemini, voice: SystemVoice? = nil) throws -> SpeechChannel {
+    private func makeChannel(_ server: MockGemini, voice: SystemVoice? = nil) throws -> TranslationLine {
         let client = GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: server.url)
-        return try SpeechChannel(source: .phone, client: client, queue: DispatchQueue(label: "test.channel"),
+        return try TranslationLine(source: .phone, client: client, queue: DispatchQueue(label: "test.channel"),
                                  detector: LoudnessDetector(), systemVoice: voice)
     }
 
     private func microphone(_ samples: [Float]) -> AVAudioPCMBuffer {
-        let buffer = AVAudioPCMBuffer(pcmFormat: SpeechChannel.format, frameCapacity: AVAudioFrameCount(samples.count))!
+        let buffer = AVAudioPCMBuffer(pcmFormat: TranslationLine.format, frameCapacity: AVAudioFrameCount(samples.count))!
         buffer.frameLength = AVAudioFrameCount(samples.count)
         for (i, sample) in samples.enumerated() { buffer.floatChannelData![0][i] = sample }
         return buffer

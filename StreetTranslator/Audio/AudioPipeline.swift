@@ -62,7 +62,7 @@ final class AudioPipeline {
     private var routeCheck: DispatchWorkItem?
 
     // Меняются только на `queue`.
-    private var channels: [SoundSource: SpeechChannel] = [:]
+    private var channels: [SoundSource: TranslationLine] = [:]
     private var status = Status()
 
     init(settings: Settings) { self.settings = settings }
@@ -179,7 +179,7 @@ final class AudioPipeline {
     private func add(_ source: SoundSource) throws {
         let client = GeminiClient(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage)
         let voice = settings.fastVoice ? SystemVoice(language: settings.targetLanguage) : nil
-        let channel = try SpeechChannel(source: source, client: client, queue: queue, systemVoice: voice)
+        let channel = try TranslationLine(source: source, client: client, queue: queue, systemVoice: voice)
         channel.onUpdate = { [weak self] in self?.publish() }
         channel.onTiming = { [weak self] in
             self?.status.latency = $0
@@ -209,7 +209,7 @@ final class AudioPipeline {
         let inputFormat = engine.inputNode.outputFormat(forBus: 0)
         guard let channel = queue.sync(execute: { channels[.around] }),
               inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
-              let converter = AVAudioConverter(from: inputFormat, to: SpeechChannel.format) else {
+              let converter = AVAudioConverter(from: inputFormat, to: TranslationLine.format) else {
             throw PipelineError.noMicrophone
         }
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { buffer, _ in
@@ -223,7 +223,7 @@ final class AudioPipeline {
         var converter: AVAudioConverter? // живёт на очереди захвата
         capture.onBuffer = { buffer in
             if converter?.inputFormat != buffer.format {
-                converter = AVAudioConverter(from: buffer.format, to: SpeechChannel.format)
+                converter = AVAudioConverter(from: buffer.format, to: TranslationLine.format)
                 converter?.downmix = true
             }
             if let converted = converter?.convertWhole(buffer) { channel.receive(converted) }

@@ -2,7 +2,7 @@ import AVFoundation
 
 /// Одна линия перевода: речь из одного источника → свой сеанс Gemini → свой голос.
 /// Линии независимы, поэтому видео не заглушает человека, который к тебе обратился.
-final class SpeechChannel {
+final class TranslationLine {
     static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: GeminiProtocol.inputRate, channels: 1, interleaved: false)!
     static let voiceFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: GeminiProtocol.outputRate, channels: 1, interleaved: false)!
     private static let chunkSize = 1600 // 100 мс при 16 кГц

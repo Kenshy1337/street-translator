@@ -46,7 +46,7 @@ final class SystemVoice {
             guard let pcm = buffer as? AVAudioPCMBuffer else { return }
             let isLast = pcm.frameLength == 0
             if !isLast {
-                if converter == nil { converter = AVAudioConverter(from: pcm.format, to: SpeechChannel.voiceFormat) }
+                if converter == nil { converter = AVAudioConverter(from: pcm.format, to: TranslationLine.voiceFormat) }
                 if let converter, let output = converter.convertWhole(pcm), let data = output.floatChannelData?[0] {
                     self?.onSamples?(Array(UnsafeBufferPointer(start: data, count: Int(output.frameLength))))
                 }
