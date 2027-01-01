@@ -5,6 +5,7 @@ import SwiftUI
 final class TranslatorModel: ObservableObject {
     static let shared = TranslatorModel()
     static let models = ["gemini-4-live-translate", "gemini-3.5-live-translate-preview"]
+    static func name(of model: String) -> String { model.hasPrefix("gemini-4") ? "Gemini 4" : "Gemini 3.5" }
     static let languages = [("ru", "Русский"), ("en", "English"), ("de", "Deutsch")]
 
     @Published var isRunning = false
@@ -17,12 +18,15 @@ final class TranslatorModel: ObservableObject {
 
     @Published var apiKey = Keychain.load() { didSet { Keychain.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines)) } }
     @AppStorage("model") var model = TranslatorModel.models[0]
+    @AppStorage("accent") var accent = Accent.electric
     @AppStorage("language") var language = "ru"
     @AppStorage("includesPhone") var includesPhone = true
     @AppStorage("ducksOriginal") var ducksOriginal = true
     @AppStorage("budget") var budget = 1.0
     @AppStorage("minLevelDb") var minLevelDb = -60.0 { didSet { pushLevels() } }
     @AppStorage("volume") var volume = 1.0 { didSet { pushLevels() } }
+
+    var modelName: String { Self.name(of: model) }
 
     private var pipeline: AudioPipeline?
 
@@ -59,10 +63,10 @@ final class TranslatorModel: ObservableObject {
             }
         }
         pipeline.onOriginal = { [weak self] text in
-            Task { @MainActor in if let self { self.original = String((self.original + text).suffix(600)) } }
+            Task { @MainActor in if let self { self.original = Self.recent(self.original + text) } }
         }
         pipeline.onTranslation = { [weak self] text in
-            Task { @MainActor in if let self { self.translation = String((self.translation + text).suffix(600)) } }
+            Task { @MainActor in if let self { self.translation = Self.recent(self.translation + text) } }
         }
         pipeline.onStopped = { [weak self, weak pipeline] reason in
             Task { @MainActor in
@@ -88,6 +92,13 @@ final class TranslatorModel: ObservableObject {
         }
     }
 
+    /// Храним последние минуты разговора и не начинаем с обрубка слова.
+    private static func recent(_ text: String) -> String {
+        guard text.count > 3000 else { return text }
+        let tail = text.suffix(2400)
+        return String(tail[(tail.firstIndex(of: " ") ?? tail.startIndex)...].drop { $0 == " " })
+    }
+
     #if DEBUG
     /// Данные для скриншота в симуляторе: там нет ни наушников, ни улицы.
     func showDemo() {
@@ -102,6 +113,9 @@ final class TranslatorModel: ObservableObject {
         status.latency.audioArrived(at: 1.9)
         original = "გამარჯობა, რა ღირს ეს პური?"
         translation = "Здравствуйте, сколько стоит этот хлеб?"
+        if CommandLine.arguments.contains("-long") {
+            translation = String(repeating: "Сегодня мы гуляли по старому городу, заходили во дворы и слушали уличных музыкантов. ", count: 7) + "А потом пошли ужинать."
+        }
     }
     #endif
 

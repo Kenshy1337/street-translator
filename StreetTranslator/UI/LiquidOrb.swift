@@ -2,15 +2,12 @@ import SwiftUI
 
 enum Mood: Equatable { case off, listening, hearing }
 
-extension Color {
-    static let emerald = Color(red: 0.06, green: 0.42, blue: 0.32)
-}
-
 /// Капля жидкого стекла. Когда рядом говорят, она мягко переливается в такт голосу.
 /// Всё остальное время спокойна.
 struct LiquidOrb: View {
     var mood: Mood
     var loudness: Double // 0…1
+    var accent: Accent
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -35,7 +32,7 @@ struct LiquidOrb: View {
         .overlay {
             Image(systemName: mood == .off ? "ear" : "stop.fill")
                 .font(.system(size: mood == .off ? 46 : 36, weight: .medium))
-                .foregroundStyle(mood == .off ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+                .foregroundStyle(mood == .off ? AnyShapeStyle(.primary) : AnyShapeStyle(accent.onColor))
                 .contentTransition(.symbolEffect(.replace))
         }
         .frame(width: 240, height: 230)
@@ -47,6 +44,6 @@ struct LiquidOrb: View {
         Circle()
             .fill(.clear)
             .frame(width: diameter, height: diameter)
-            .glassEffect(.regular.tint(mood == .off ? nil : .emerald.opacity(0.6)).interactive(), in: .circle)
+            .glassEffect(.regular.tint(mood == .off ? nil : accent.color.opacity(0.8)).interactive(), in: .circle)
     }
 }
