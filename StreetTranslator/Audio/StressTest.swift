@@ -7,7 +7,9 @@ import Foundation
 enum StressTest {
     static func run() async {
         var failures: [String] = []
+        let started = Date()
         for round in 0..<12 {
+            write("раунд \(round), прошло \(Int(Date().timeIntervalSince(started))) с, ошибок \(failures.count)")
             let phone = round % 3 != 2
             AudioPipeline.simulated = (headphones: round % 2 == 0, phone: phone)
             let pipeline = AudioPipeline(settings: .init(
@@ -43,8 +45,11 @@ enum StressTest {
             pipeline.stop()
         }
         let report = failures.isEmpty ? "STRESS OK" : "STRESS FAILED\n" + failures.joined(separator: "\n")
-        try? report.write(to: .documentsDirectory.appending(path: "stress.txt"), atomically: true, encoding: .utf8)
-        NSLog("%@", report)
+        write(report + "\nвсего \(Int(Date().timeIntervalSince(started))) с")
+    }
+
+    private static func write(_ text: String) {
+        try? text.write(to: .documentsDirectory.appending(path: "stress.txt"), atomically: true, encoding: .utf8)
     }
 }
 #endif
