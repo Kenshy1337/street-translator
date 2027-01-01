@@ -112,6 +112,10 @@ struct SettingsView: View {
     private var voicePage: some View {
         SettingsPage(title: "Голос перевода") {
             Card { slider("Громкость", value: percent(model.volume), $model.volume, in: 0.2...2) }
+            Card { Toggle("Быстрый голос", isOn: $model.fastVoice).rowPadding() }
+                .disabled(model.isRunning)
+            Note("Говорит голосом iPhone сразу, как появился текст. Голос Gemini приятнее, но приходит позже. Улучшенные голоса можно скачать в настройках iPhone: Универсальный доступ → Устный контент.")
+            stopNote
         }
     }
 
@@ -134,7 +138,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(model.isRunning)
-            Note("При каждом запуске iOS спрашивает разрешение на захват экрана. Если откажешься, Shprah будет слушать только людей рядом. Картинка экрана не сохраняется.")
+            Note("Работает и без наушников. При каждом запуске iOS спрашивает разрешение на захват экрана. Если откажешься, Shprah будет слушать только людей рядом. Картинка экрана не сохраняется.")
             stopNote
         }
     }
@@ -175,9 +179,17 @@ struct SettingsView: View {
                 Hairline(inset: 20)
                 value("Расход, примерно", String(format: "$%.3f", model.status.cost.dollars))
                 Hairline(inset: 20)
-                value("Средняя задержка", model.status.latency.average.map { String(format: "%.1f с", $0) } ?? "Нет данных")
+                value("Средняя задержка", seconds(model.status.latency.average))
+                Hairline(inset: 20)
+                value("Текст ждёт голос Gemini", seconds(model.status.delivery.server))
+                Hairline(inset: 20)
+                value("Голос ждёт в телефоне", seconds(model.status.delivery.playback))
             }
         }
+    }
+
+    private func seconds(_ value: TimeInterval?) -> String {
+        value.map { String(format: "%.1f с", $0) } ?? "Нет данных"
     }
 
     @ViewBuilder

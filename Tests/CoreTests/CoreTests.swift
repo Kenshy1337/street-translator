@@ -94,6 +94,73 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(PlaybackPacer.rate(backlog: 30), PlaybackPacer.maxRate)
     }
 
+    func testPauseTrimmer() {
+        var trimmer = PauseTrimmer()
+        let voice = [Float](repeating: 0.3, count: 2400), silence = [Float](repeating: 0, count: 24_000)
+        XCTAssertTrue(trimmer.process(silence, isIdle: true).isEmpty, "тишина до первого слова не нужна")
+        // Слово приходит вместе с парой тихих миллисекунд перед ним, чтобы не срезать согласную.
+        XCTAssertEqual(trimmer.process(voice, isIdle: true).count, 2400 + trimmer.leadInFrames * PauseTrimmer.frame)
+        let pause = trimmer.process(silence, isIdle: false)
+        XCTAssertEqual(pause.count, trimmer.maxPauseFrames * PauseTrimmer.frame, "секунда тишины сжимается до естественной паузы")
+        XCTAssertTrue(trimmer.process(silence, isIdle: false).isEmpty)
+    }
+
+    func testPauseTrimmerNeverLosesVoice() {
+        var trimmer = PauseTrimmer()
+        var source: [Float] = [], heard: [Float] = []
+        for i in 0..<200 {
+            let chunk = [Float](repeating: i % 7 < 3 ? 0.2 : 0, count: 100 + i * 13 % 900)
+            source += chunk
+            heard += trimmer.process(chunk, isIdle: i % 5 == 0)
+        }
+        XCTAssertEqual(heard.filter { $0 > 0 }.count, source.filter { $0 > 0 }.count)
+    }
+
+    func testPhraseCutter() {
+        var cutter = PhraseCutter()
+        XCTAssertEqual(cutter.add("Здравствуйте, "), [])
+        XCTAssertEqual(cutter.add("сколько стоит этот хлеб?"), ["Здравствуйте, сколько стоит этот хлеб?"])
+        XCTAssertEqual(cutter.add(" Три с половиной лари, но"), ["Три с половиной лари,"])
+        XCTAssertEqual(cutter.add(" цена 3.5 и 12,50"), [], "числа не режем")
+        XCTAssertEqual(cutter.flush(), "но цена 3.5 и 12,50")
+        XCTAssertNil(cutter.flush())
+        XCTAssertEqual(cutter.add("..."), [], "одни знаки не произносим")
+    }
+
+    func testPhraseCutterDoesNotWaitForPunctuation() {
+        var cutter = PhraseCutter()
+        var spoken: [String] = []
+        let words = (1...20).map { "слово\($0)" }
+        for word in words { spoken += cutter.add(word + " ") }
+        XCTAssertEqual(spoken.count, 2)
+        if let rest = cutter.flush() { spoken.append(rest) }
+        XCTAssertEqual(spoken.joined(separator: " "), words.joined(separator: " "), "ни одно слово не потерялось")
+    }
+
+    func testSourcePlan() {
+        XCTAssertEqual(SourcePlan.sources(headphones: false, microphone: true, phone: true), [.phone], "видео переводим и без наушников")
+        XCTAssertEqual(SourcePlan.sources(headphones: true, microphone: true, phone: true), [.around, .phone])
+        XCTAssertEqual(SourcePlan.sources(headphones: true, microphone: true, phone: false), [.around])
+        XCTAssertEqual(SourcePlan.sources(headphones: true, microphone: false, phone: true), [.phone])
+        XCTAssertEqual(SourcePlan.sources(headphones: false, microphone: true, phone: false), [])
+    }
+
+    func testDeliveryMeter() {
+        var meter = DeliveryMeter()
+        meter.textArrived(at: 10)
+        meter.textArrived(at: 10.5)
+        meter.voiceArrived(at: 12, queued: 0)
+        meter.voiceArrived(at: 12.1, queued: 0.2)
+        XCTAssertEqual(meter.server ?? 0, 2, accuracy: 0.001)
+        XCTAssertEqual(meter.playback ?? 0, 0.1, accuracy: 0.001)
+    }
+
+    func testAmplifyStaysInRange() {
+        let loud = PCM.amplify([0.1, 0.9, -1, 1], by: 2)
+        XCTAssertEqual(loud[0], 0.2, accuracy: 0.001)
+        XCTAssertTrue(loud.allSatisfy { abs($0) <= 1 })
+    }
+
     func testLatency() {
         var meter = LatencyMeter()
         meter.speechStarted(at: 10)

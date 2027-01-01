@@ -12,6 +12,8 @@ final class AudioPipeline {
         var includesPhone: Bool
         /// Приглушать видео, пока работает перевод.
         var ducksOriginal: Bool
+        /// Голос iPhone вместо голоса Gemini.
+        var fastVoice: Bool
     }
 
     struct Status {
@@ -20,6 +22,7 @@ final class AudioPipeline {
         var isSpeech = false
         var cost = CostMeter()
         var latency = LatencyMeter()
+        var delivery = DeliveryMeter()
     }
 
     enum PipelineError: LocalizedError {
@@ -27,7 +30,7 @@ final class AudioPipeline {
 
         var errorDescription: String? {
             switch self {
-            case .noHeadphones: return "Надень наушники: через динамик телефон услышит собственный перевод."
+            case .noHeadphones: return "Чтобы переводить людей рядом, надень наушники. Для видео разреши захват экрана при запуске."
             case .noMicrophone: return "Не удалось открыть микрофон."
             case .nothingToHear: return "Нечего слушать: разреши микрофон в настройках iPhone или захват экрана при запуске."
             }
@@ -40,13 +43,23 @@ final class AudioPipeline {
     var onTranslation: ((String) -> Void)?
     var onStopped: ((String) -> Void)?
 
+    #if DEBUG
+    /// Стресс-тест в симуляторе: там нет ни наушников, ни захвата экрана.
+    @MainActor static var simulated: (headphones: Bool, phone: Bool)?
+    @MainActor func simulateRouteChange() { checkRoute() }
+    @MainActor var isHealthy: Bool { !isStopped && engine.isRunning }
+    var activeSources: Set<SoundSource> { queue.sync { Set(channels.keys) } }
+    #endif
+
     private let settings: Settings
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let capture = PhoneAudioCapture()
     private let queue = DispatchQueue(label: "audio.pipeline")
     private var observers: [NSObjectProtocol] = []
     private var isStopped = false
     private var usesMicrophone = false
+    private var hasPhone = false
+    private var routeCheck: DispatchWorkItem?
 
     // Меняются только на `queue`.
     private var channels: [SoundSource: SpeechChannel] = [:]
@@ -58,40 +71,40 @@ final class AudioPipeline {
     func start() async throws {
         // Окно захвата показываем первым: от ответа зависит, как настроить звук.
         // Отказ — не ошибка, тогда слушаем только людей рядом.
-        var hasPhone = false
-        if settings.includesPhone {
+        var usesCapture = settings.includesPhone
+        #if DEBUG
+        if let simulated = Self.simulated {
+            hasPhone = simulated.phone
+            usesCapture = false
+        }
+        #endif
+        if usesCapture {
             hasPhone = (try? await capture.choose()) != nil
         }
         guard !isStopped else { throw CancellationError() }
 
-        try configureSession(hasPhone: hasPhone)
-        if usesMicrophone { try add(.around) }
-        if hasPhone { try add(.phone) }
-        if usesMicrophone { try installMicrophone() }
-
-        engine.prepare()
-        try engine.start()
-        let active = queue.sync { Array(channels.values) }
-        active.forEach { $0.resume() }
+        try rebuild()
         observeSystem()
 
         // Движок уже играет тишину: благодаря этому iOS не усыпит нас, когда откроется другое приложение.
-        if hasPhone {
+        if hasPhone, usesCapture {
             listenToPhone()
             do {
                 try await capture.start()
             } catch {
                 guard usesMicrophone, !isStopped else { throw error }
-                remove(.phone)
+                hasPhone = false
+                try rebuild()
             }
         }
         guard !isStopped else { throw CancellationError() }
-        active.forEach { $0.connect() }
+        queue.sync { Array(channels.values) }.forEach { $0.connect() }
     }
 
     @MainActor
     func stop() {
         isStopped = true
+        routeCheck?.cancel()
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         capture.stop()
@@ -110,40 +123,71 @@ final class AudioPipeline {
 
     // MARK: - Настройка звука
 
-    private func configureSession(hasPhone: Bool) throws {
+    /// Собирает движок под то, что подключено прямо сейчас. Вызывается при запуске
+    /// и каждый раз, когда человек снял или надел наушники либо iOS остановила звук.
+    @MainActor
+    private func rebuild() throws {
+        if usesMicrophone { engine.inputNode.removeTap(onBus: 0) }
+        engine.stop()
+        engine = AVAudioEngine()
+        usesMicrophone = false
+
+        let sources = try configureSession()
+        for source in [SoundSource.around, .phone] {
+            let exists = queue.sync { channels[source] != nil }
+            if sources.contains(source), !exists { try add(source) }
+            if !sources.contains(source), exists { remove(source) }
+        }
+        queue.sync { channels.values.forEach { $0.attach(to: engine) } }
+        if sources.contains(.around) {
+            try installMicrophone()
+            usesMicrophone = true
+        }
+        engine.prepare()
+        try engine.start()
+        queue.sync { channels.values.forEach { $0.resume() } }
+    }
+
+    @MainActor
+    private func configureSession() throws -> Set<SoundSource> {
         let session = AVAudioSession.sharedInstance()
         // mixWithOthers: музыка и видео из других приложений продолжают играть.
-        // duckOthers: то же самое, но тише.
+        // duckOthers: то же самое, но тише, чтобы перевод был громче оригинала.
         let others: AVAudioSession.CategoryOptions = hasPhone && settings.ducksOriginal ? .duckOthers : .mixWithOthers
 
-        if settings.canUseMicrophone {
-            // Только A2DP: звук в AirPods остаётся качественным, а слушает микрофон iPhone.
-            // Режим measurement отключает автоусиление, иначе тихие и громкие голоса сравнялись бы.
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothA2DP, others])
-            try session.setActive(true)
-            if Self.hasHeadphones(session) {
-                if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
-                    try session.setPreferredInput(builtIn)
-                }
-                usesMicrophone = true
-                return
-            }
-        }
-        // Без наушников микрофон слышал бы динамик, поэтому остаётся только звук телефона.
-        guard hasPhone else { throw settings.canUseMicrophone ? PipelineError.noHeadphones : PipelineError.nothingToHear }
+        // Сначала только воспроизведение: так iOS честно показывает, подключены ли наушники.
         try session.setCategory(.playback, mode: .default, options: others)
         try session.setActive(true)
+        let sources = plan(headphones: Self.hasHeadphones(session))
+        guard !sources.isEmpty else { throw settings.canUseMicrophone ? PipelineError.noHeadphones : PipelineError.nothingToHear }
+        guard sources.contains(.around) else { return sources }
+
+        // Только A2DP: звук в AirPods остаётся качественным, а слушает микрофон iPhone.
+        // Режим measurement отключает автоусиление, иначе тихие и громкие голоса сравнялись бы.
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothA2DP, others])
+        try session.setActive(true)
+        if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+            try? session.setPreferredInput(builtIn)
+        }
+        return sources
+    }
+
+    private func plan(headphones: Bool) -> Set<SoundSource> {
+        SourcePlan.sources(headphones: headphones, microphone: settings.canUseMicrophone, phone: hasPhone)
     }
 
     private func add(_ source: SoundSource) throws {
         let client = GeminiClient(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage)
-        let channel = try SpeechChannel(source: source, client: client, queue: queue)
+        let voice = settings.fastVoice ? SystemVoice(language: settings.targetLanguage) : nil
+        let channel = try SpeechChannel(source: source, client: client, queue: queue, systemVoice: voice)
         channel.onUpdate = { [weak self] in self?.publish() }
-        channel.onLatency = { [weak self] in self?.status.latency = $0 }
+        channel.onTiming = { [weak self] in
+            self?.status.latency = $0
+            self?.status.delivery = $1
+        }
         channel.onOriginal = { [weak self] in self?.onOriginal?($0) }
         channel.onTranslation = { [weak self] in self?.onTranslation?($0) }
         channel.onFatal = { [weak self] in self?.onStopped?("Gemini: \($0)") }
-        channel.attach(to: engine)
         queue.sync {
             channel.volume = settings.volume
             // Порог «далёких голосов» имеет смысл только для людей вокруг.
@@ -169,10 +213,11 @@ final class AudioPipeline {
             throw PipelineError.noMicrophone
         }
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { buffer, _ in
-            if let converted = Self.convert(buffer, with: converter) { channel.receive(converted) }
+            if let converted = converter.convertWhole(buffer) { channel.receive(converted) }
         }
     }
 
+    @MainActor
     private func listenToPhone() {
         guard let channel = queue.sync(execute: { channels[.phone] }) else { return }
         var converter: AVAudioConverter? // живёт на очереди захвата
@@ -181,13 +226,13 @@ final class AudioPipeline {
                 converter = AVAudioConverter(from: buffer.format, to: SpeechChannel.format)
                 converter?.downmix = true
             }
-            if let converter, let converted = Self.convert(buffer, with: converter) { channel.receive(converted) }
+            if let converted = converter?.convertWhole(buffer) { channel.receive(converted) }
         }
         // Человек остановил захват через системный значок: продолжаем слушать людей, если можем.
         capture.onStopped = { [weak self] in
-            DispatchQueue.main.async {
-                guard let self, !self.isStopped else { return }
-                if self.usesMicrophone { self.remove(.phone) } else { self.onStopped?("Захват звука остановлен.") }
+            self?.onMain {
+                $0.hasPhone = false
+                $0.adapt(otherwise: "Захват звука остановлен.")
             }
         }
     }
@@ -209,50 +254,61 @@ final class AudioPipeline {
             self?.onStopped?("Звук забрало другое приложение или звонок.")
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
-            guard let self, self.usesMicrophone, !Self.hasHeadphones(AVAudioSession.sharedInstance()) else { return }
-            self.onStopped?("Наушники отключились.")
+            self?.onMain { $0.checkRoute() }
         })
-        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            self?.recover()
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak self] note in
+            // Другое приложение сменило настройки звука (например, открылся YouTube), и iOS остановила движок.
+            self?.onMain {
+                guard note.object as? AVAudioEngine === $0.engine, !$0.engine.isRunning else { return }
+                $0.adapt(otherwise: "Сменилось аудиоустройство. Запусти перевод ещё раз.")
+            }
         })
     }
 
-    /// Другое приложение сменило настройки звука (например, открылся YouTube), и iOS остановила движок.
-    private func recover() {
-        guard !isStopped, !engine.isRunning else { return }
-        do {
-            if usesMicrophone {
-                engine.inputNode.removeTap(onBus: 0)
-                try installMicrophone()
+    /// Человек снял или надел наушники. iOS шлёт несколько событий подряд, ждём, пока всё уляжется.
+    @MainActor
+    private func checkRoute() {
+        routeCheck?.cancel()
+        let check = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isStopped else { return }
+                let current = self.queue.sync { Set(self.channels.keys) }
+                if self.plan(headphones: Self.hasHeadphones(AVAudioSession.sharedInstance())) != current {
+                    self.adapt(otherwise: "Наушники отключились.")
+                }
             }
-            engine.prepare()
-            try engine.start()
-            queue.sync { Array(channels.values) }.forEach { $0.resume() }
+        }
+        routeCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: check)
+    }
+
+    /// Продолжаем с тем, что осталось. Если слушать больше нечего, останавливаемся с объяснением.
+    @MainActor
+    private func adapt(otherwise reason: String) {
+        guard !isStopped else { return }
+        do {
+            try rebuild()
+            queue.sync { Array(channels.values) }.forEach { $0.connect() }
         } catch {
-            onStopped?("Сменилось аудиоустройство. Запусти перевод ещё раз.")
+            onStopped?(reason)
         }
     }
 
+    private func onMain(_ action: @escaping @MainActor (AudioPipeline) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isStopped else { return }
+                action(self)
+            }
+        }
+    }
+
+    @MainActor
     private static func hasHeadphones(_ session: AVAudioSession) -> Bool {
+        #if DEBUG
+        if let simulated { return simulated.headphones }
+        #endif
         let headphones: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .headphones, .usbAudio]
         return session.currentRoute.outputs.contains { headphones.contains($0.portType) }
-    }
-
-    private static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> AVAudioPCMBuffer? {
-        let ratio = SpeechChannel.format.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let output = AVAudioPCMBuffer(pcmFormat: SpeechChannel.format, frameCapacity: capacity) else { return nil }
-        var consumed = false
-        var error: NSError?
-        converter.convert(to: output, error: &error) { _, inputStatus in
-            if consumed {
-                inputStatus.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            inputStatus.pointee = .haveData
-            return buffer
-        }
-        return error == nil && output.frameLength > 0 ? output : nil
     }
 }

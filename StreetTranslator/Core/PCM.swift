@@ -12,6 +12,15 @@ enum PCM {
         return max(silenceDb, 10 * log10(power))
     }
 
+    /// Усиливает голос, не давая громким местам хрипеть.
+    static func amplify(_ samples: [Float], by gain: Float) -> [Float] {
+        samples.map { sample in
+            let value = sample * gain, size = abs(value)
+            guard size > 0.8 else { return value }
+            return (value < 0 ? -1 : 1) * (0.8 + 0.2 * tanh((size - 0.8) / 0.2))
+        }
+    }
+
     /// Float [-1, 1] → 16-битный little-endian PCM.
     static func encodeInt16(_ samples: [Float]) -> Data {
         var data = Data(capacity: samples.count * 2)

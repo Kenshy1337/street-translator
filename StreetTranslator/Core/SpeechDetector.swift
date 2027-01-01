@@ -1,9 +1,15 @@
 import AVFoundation
 import SoundAnalysis
 
+/// Отвечает, насколько последний звук похож на речь.
+protocol SpeechDetecting: AnyObject {
+    var onConfidence: ((Double) -> Void)? { get set }
+    func analyze(_ buffer: AVAudioPCMBuffer)
+}
+
 /// Встроенный в iOS классификатор звуков: отличает речь от машин, музыки и ветра.
 /// Работает на телефоне, бесплатно и без сети.
-final class SpeechDetector: NSObject, SNResultsObserving {
+final class SpeechDetector: NSObject, SNResultsObserving, SpeechDetecting {
     var onConfidence: ((Double) -> Void)?
 
     private let analyzer: SNAudioStreamAnalyzer

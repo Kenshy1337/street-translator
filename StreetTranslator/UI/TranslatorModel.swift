@@ -22,6 +22,7 @@ final class TranslatorModel: ObservableObject {
     @AppStorage("language") var language = "ru"
     @AppStorage("includesPhone") var includesPhone = true
     @AppStorage("ducksOriginal") var ducksOriginal = true
+    @AppStorage("fastVoice") var fastVoice = false
     @AppStorage("budget") var budget = 1.0
     @AppStorage("minLevelDb") var minLevelDb = -60.0 { didSet { pushLevels() } }
     @AppStorage("volume") var volume = 1.0 { didSet { pushLevels() } }
@@ -53,7 +54,8 @@ final class TranslatorModel: ObservableObject {
         let pipeline = AudioPipeline(settings: .init(
             apiKey: key, model: model, targetLanguage: language,
             minLevelDb: Float(minLevelDb), volume: Float(volume),
-            canUseMicrophone: canUseMicrophone, includesPhone: includesPhone, ducksOriginal: ducksOriginal
+            canUseMicrophone: canUseMicrophone, includesPhone: includesPhone, ducksOriginal: ducksOriginal,
+            fastVoice: fastVoice
         ))
         pipeline.onStatus = { [weak self, weak pipeline] status in
             Task { @MainActor in

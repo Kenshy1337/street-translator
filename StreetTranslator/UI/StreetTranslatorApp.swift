@@ -5,6 +5,7 @@ import SwiftUI
 struct StreetTranslatorApp: App {
     init() {
         #if DEBUG
+        if CommandLine.arguments.contains("-stress") { Task { await StressTest.run() } }
         if CommandLine.arguments.contains("-demo") { TranslatorModel.shared.showDemo() }
         #endif
     }

@@ -9,13 +9,19 @@ on:
 permissions:
   contents: write
 jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
   build:
+    needs: test
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Test logic
-        run: swift test
       - name: Build app
         run: |
           set -o pipefail
@@ -49,6 +55,10 @@ jobs:
           ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl bootstatus "$ID" -b >/dev/null
           xcrun simctl install "$ID" out/Debug-iphonesimulator/StreetTranslator.app
+          xcrun simctl privacy "$ID" grant microphone $APP
+          xcrun simctl launch "$ID" $APP -stress; sleep 75
+          DATA=$(xcrun simctl get_app_container "$ID" $APP data)
+          cat "$DATA/Documents/stress.txt" || { echo "STRESS: приложение не дошло до конца"; ls ~/Library/Logs/DiagnosticReports | tail -5; cat ~/Library/Logs/DiagnosticReports/StreetTranslator*.ips 2>/dev/null | head -c 6000; }
           mkdir shots
           shot() { xcrun simctl launch --terminate-running-process "$ID" $APP "${@:2}"; sleep 6; xcrun simctl io "$ID" screenshot "shots/$1.png"; }
           xcrun simctl ui "$ID" appearance dark; sleep 2

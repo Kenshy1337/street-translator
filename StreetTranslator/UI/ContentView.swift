@@ -119,7 +119,12 @@ struct ContentView: View {
         if model.isStarting { return model.includesPhone ? "Разреши захват экрана" : "Включаюсь" }
         switch mood {
         case .off: return "Нажми, чтобы начать"
-        case .listening: return "Слушаю"
+        case .listening:
+            switch model.status.sources {
+            case [.phone]: return "Слушаю телефон"
+            case [.around]: return "Слушаю людей рядом"
+            default: return "Слушаю"
+            }
         case .hearing: return "Слышу речь"
         }
     }

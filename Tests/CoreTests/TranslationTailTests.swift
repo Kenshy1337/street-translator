@@ -1,5 +1,4 @@
 import AVFoundation
-import Network
 import XCTest
 @testable import Core
 
@@ -95,71 +94,5 @@ final class TranslationTailTests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 0.5)
         return (40, lock.withLock { heard })
-    }
-}
-
-/// Игрушечный Gemini: на каждый кусочек речи отвечает кусочком перевода, но на 4 секунды позже
-/// по часам входящего звука. Нет звука на входе — часы стоят.
-private final class MockGemini {
-    static let speech = Data(repeating: 0x22, count: 3200)
-    static let room = Data(repeating: 0x01, count: 3200)
-    private static let lag = 40
-
-    private let listener: NWListener
-    private let queue = DispatchQueue(label: "mock")
-    private var connections: [NWConnection] = []
-    private var clock = 0
-    private var due: [Int] = []
-    private var speechCount = 0
-
-    var received: Int { queue.sync { speechCount } }
-    var url: URL { URL(string: "ws://127.0.0.1:\(listener.port!.rawValue)")! }
-
-    init() throws {
-        let parameters = NWParameters.tcp
-        parameters.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
-        listener = try NWListener(using: parameters, on: .any)
-        let started = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if $0 == .ready { started.signal() } }
-        listener.newConnectionHandler = { [weak self] connection in
-            guard let self else { return }
-            self.connections.append(connection)
-            connection.start(queue: self.queue)
-            self.receive(connection)
-        }
-        listener.start(queue: queue)
-        guard started.wait(timeout: .now() + 10) == .success else { throw URLError(.timedOut) }
-    }
-
-    func stop() { listener.cancel(); dropConnections() }
-
-    func dropConnections() {
-        queue.sync { connections.forEach { $0.cancel() }; connections = [] }
-    }
-
-    private func receive(_ connection: NWConnection) {
-        connection.receiveMessage { [weak self] data, _, _, error in
-            guard let self, error == nil, let data, !data.isEmpty else { return }
-            self.answer(data, connection)
-            self.receive(connection)
-        }
-    }
-
-    private func answer(_ data: Data, _ connection: NWConnection) {
-        let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        if message?["setup"] != nil { send(#"{"setupComplete":{}}"#, connection); return }
-        let audio = (message?["realtimeInput"] as? [String: Any])?["audio"] as? [String: Any]
-        guard let pcm = (audio?["data"] as? String).flatMap({ Data(base64Encoded: $0) }) else { return }
-        clock += 1
-        if pcm == Self.speech { speechCount += 1; due.append(clock + Self.lag) }
-        while let next = due.first, next <= clock {
-            due.removeFirst()
-            send(#"{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"IiI="}}]}}}"#, connection)
-        }
-    }
-
-    private func send(_ text: String, _ connection: NWConnection) {
-        let context = NWConnection.ContentContext(identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
-        connection.send(content: Data(text.utf8), contentContext: context, completion: .idempotent)
     }
 }
