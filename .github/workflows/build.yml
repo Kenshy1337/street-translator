@@ -54,6 +54,6 @@ jobs:
           xcrun simctl ui "$ID" appearance light; sleep 2
           shot light-idle; shot light-demo -demo
           xcrun simctl ui "$ID" appearance dark; sleep 2
-          shot dark-idle -phone; shot dark-demo -demo
+          shot dark-idle; shot dark-demo -demo
           cd shots && git init -qb screenshots && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm screenshots
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" screenshots

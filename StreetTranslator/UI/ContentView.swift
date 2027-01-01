@@ -3,10 +3,9 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject private var model = TranslatorModel.shared
     @State private var showSettings = false
-    @Namespace private var glass
 
     private var mood: Mood {
-        guard model.isRunning else { return .asleep }
+        guard model.isRunning else { return .off }
         return model.status.isSpeech ? .hearing : .listening
     }
 
@@ -21,15 +20,13 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 header
                 transcript
-                mascotButton
+                orbButton
                 status
-                bottomBar
             }
             .padding(.horizontal, 20)
         }
         .fontDesign(.rounded)
         .sensoryFeedback(.impact(flexibility: .soft), trigger: model.isRunning)
-        .sensoryFeedback(.selection, trigger: model.source)
         .sheet(isPresented: $showSettings) { SettingsView(model: model) }
         .onChange(of: model.needsKey) { _, needed in
             if needed { showSettings = true; model.needsKey = false }
@@ -83,7 +80,7 @@ struct ContentView: View {
                         .font(.callout.weight(.medium))
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassEffect(.regular.tint(Palette.coral.opacity(0.35)), in: .rect(cornerRadius: 22))
+                        .glassEffect(.regular.tint(Palette.emerald.opacity(0.3)), in: .rect(cornerRadius: 22))
                 }
                 if !model.translation.isEmpty {
                     Text(model.original).font(.callout).foregroundStyle(.secondary)
@@ -99,122 +96,41 @@ struct ContentView: View {
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14)], startPoint: .top, endPoint: .bottom))
     }
 
-    // MARK: - Капелька
+    // MARK: - Капля
 
-    private var mascotButton: some View {
+    private var orbButton: some View {
         Button { Task { await model.toggle() } } label: {
-            ZStack {
-                Circle()
-                    .fill(Palette.coral.opacity(mood == .hearing ? 0.22 : 0))
-                    .scaleEffect(1.02 + loudness * 0.3)
-                Mascot(mood: mood, loudness: loudness)
-                    .padding(27)
-                    .frame(width: 212, height: 212)
-                    .glassEffect(.clear.interactive(), in: .circle)
-            }
-            .frame(width: 212, height: 212)
-            .contentShape(.circle)
+            LiquidOrb(mood: mood, loudness: loudness).contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.14), value: loudness)
-        .animation(.spring(duration: 0.5, bounce: 0.4), value: mood)
-        .padding(.top, 20)
-        .padding(.bottom, 18)
         .accessibilityLabel(model.isRunning ? "Остановить перевод" : "Начать перевод")
     }
 
     private var status: some View {
-        VStack(spacing: 3) {
-            Text(statusText)
-                .font(.title3.weight(.bold))
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.title2.weight(.bold))
                 .contentTransition(.opacity)
-                .animation(.default, value: statusText)
-            Group {
-                if let latency = model.status.latency.last {
-                    Text(String(format: "Задержка %.1f с", latency))
-                } else {
-                    Text(hint)
-                }
-            }
-            .font(.subheadline)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
-        .frame(minHeight: 50)
+        .animation(.default, value: title)
+        .frame(minHeight: 72, alignment: .top)
+        .padding(.bottom, 24)
     }
 
-    private var statusText: String {
-        if model.isStarting { return model.source == .phone ? "Разреши захват" : "Просыпаюсь" }
-        switch mood {
-        case .asleep: return "Нажми, чтобы разбудить"
-        case .listening: return "Слушаю"
-        case .hearing: return "Слышу речь"
-        }
+    private var title: String {
+        if model.isStarting { return "Включаюсь" }
+        guard model.isRunning else { return "Нажми на каплю" }
+        if model.status.isSpeech { return "Слышу речь" }
+        return model.status.sources == [.phone] ? "Слушаю телефон" : model.status.sources == [.around] ? "Слушаю людей рядом" : "Слушаю всё"
     }
 
-    private var hint: String {
-        switch (model.source, model.isRunning || model.isStarting) {
-        case (.around, false): return "Переведу людей рядом тебе в наушники"
-        case (.around, true): return "Скажу перевод в наушники"
-        case (.phone, false): return "Переведу видео и подкасты в телефоне"
-        case (.phone, true): return "Теперь открой видео"
-        }
-    }
-
-    // MARK: - Источник
-
-    private var bottomBar: some View {
-        ZStack {
-            if model.isRunning || model.isStarting {
-                Button { model.stop() } label: {
-                    Label(model.isStarting ? "Отмена" : "Остановить", systemImage: model.isStarting ? "xmark" : "stop.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 28)
-                        .frame(height: 56)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .transition(.scale(scale: 0.8).combined(with: .opacity))
-            } else {
-                sourcePicker.transition(.scale(scale: 0.92).combined(with: .opacity))
-            }
-        }
-        .animation(.spring(duration: 0.4, bounce: 0.3), value: model.isRunning || model.isStarting)
-        .padding(.top, 18)
-        .padding(.bottom, 10)
-    }
-
-    private var sourcePicker: some View {
-        HStack(spacing: 0) {
-            sourceButton(.around, title: "Вокруг", icon: "ear")
-            sourceButton(.phone, title: "Телефон", icon: "play.rectangle")
-        }
-        .padding(5)
-        .glassEffect(.regular, in: .capsule)
-    }
-
-    private func sourceButton(_ source: SoundSource, title: String, icon: String) -> some View {
-        let selected = model.source == source
-        return Button {
-            withAnimation(.spring(duration: 0.4, bounce: 0.3)) { model.source = source }
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(selected ? Palette.ink : .primary)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background {
-                    if selected {
-                        Capsule()
-                            .fill(LinearGradient(colors: Palette.drop, startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .matchedGeometryEffect(id: "source", in: glass)
-                    }
-                }
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    private var subtitle: String {
+        if model.isStarting { return model.includesPhone ? "Разреши захват, чтобы я слышал и видео" : "Секунду" }
+        return model.isRunning ? "Нажми, чтобы остановить" : "Переведу людей рядом и видео в телефоне"
     }
 }
 

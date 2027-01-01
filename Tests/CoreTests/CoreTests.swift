@@ -77,6 +77,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(meter.average ?? 0, 3, accuracy: 0.001)
     }
 
+    func testCostOfTwoChannels() {
+        var a = CostMeter(), b = CostMeter()
+        a.listened(10); a.sent(4)
+        b.listened(8); b.sent(3); b.received(2)
+        a.add(b)
+        XCTAssertEqual(a.listenedSeconds, 10)
+        XCTAssertEqual(a.sentSeconds, 7)
+        XCTAssertEqual(a.receivedSeconds, 2)
+    }
+
     func testPCMRoundTrip() {
         let source: [Float] = [0, 0.5, -0.5, 1, -1]
         for (a, b) in zip(source, PCM.decodeInt16(PCM.encodeInt16(source))) { XCTAssertEqual(a, b, accuracy: 0.001) }

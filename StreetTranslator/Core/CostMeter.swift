@@ -14,6 +14,13 @@ struct CostMeter {
     mutating func sent(_ seconds: Double) { sentSeconds += seconds }
     mutating func received(_ seconds: Double) { receivedSeconds += seconds }
 
+    /// Складывает линии перевода. Слушают они одновременно, поэтому время берём большее.
+    mutating func add(_ other: CostMeter) {
+        listenedSeconds = max(listenedSeconds, other.listenedSeconds)
+        sentSeconds += other.sentSeconds
+        receivedSeconds += other.receivedSeconds
+    }
+
     var dollars: Double {
         sentSeconds * Self.inputPerSecond + receivedSeconds * Self.outputPerSecond
     }

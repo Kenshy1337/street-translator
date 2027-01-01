@@ -18,7 +18,7 @@ final class TranslatorModel: ObservableObject {
     @Published var apiKey = Keychain.load() { didSet { Keychain.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines)) } }
     @AppStorage("model") var model = TranslatorModel.models[0]
     @AppStorage("language") var language = "ru"
-    @AppStorage("source") var source = SoundSource.around
+    @AppStorage("includesPhone") var includesPhone = true
     @AppStorage("ducksOriginal") var ducksOriginal = true
     @AppStorage("budget") var budget = 1.0
     @AppStorage("minLevelDb") var minLevelDb = -60.0 { didSet { pushLevels() } }
@@ -31,14 +31,9 @@ final class TranslatorModel: ObservableObject {
         message = nil
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { needsKey = true; return }
-        if source == .around {
-            guard await AVAudioApplication.requestRecordPermission() else {
-                message = "Нет доступа к микрофону. Включи его в настройках iPhone."
-                return
-            }
-        }
+        let canUseMicrophone = await AVAudioApplication.requestRecordPermission()
         guard !isRunning, !isStarting else { return }
-        await start(key: key)
+        await start(key: key, canUseMicrophone: canUseMicrophone)
     }
 
     func stop(reason: String? = nil) {
@@ -50,11 +45,11 @@ final class TranslatorModel: ObservableObject {
         if let reason { message = reason }
     }
 
-    private func start(key: String) async {
+    private func start(key: String, canUseMicrophone: Bool) async {
         let pipeline = AudioPipeline(settings: .init(
-            source: source, apiKey: key, model: model, targetLanguage: language,
+            apiKey: key, model: model, targetLanguage: language,
             minLevelDb: Float(minLevelDb), volume: Float(volume),
-            ducksOriginal: ducksOriginal
+            canUseMicrophone: canUseMicrophone, includesPhone: includesPhone, ducksOriginal: ducksOriginal
         ))
         pipeline.onStatus = { [weak self, weak pipeline] status in
             Task { @MainActor in
@@ -97,6 +92,7 @@ final class TranslatorModel: ObservableObject {
     /// Данные для скриншота в симуляторе: там нет ни наушников, ни улицы.
     func showDemo() {
         isRunning = true
+        status.sources = [.around, .phone]
         status.isSpeech = true
         status.levelDb = -32
         status.cost.listened(140)

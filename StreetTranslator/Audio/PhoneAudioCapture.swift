@@ -20,10 +20,12 @@ final class PhoneAudioCapture: NSObject {
     private let queue = DispatchQueue(label: "phone.audio")
     private var stream: SCStream?
     private var choice: CheckedContinuation<SCContentFilter, Error>?
+    private var filter: SCContentFilter?
     private var isStopped = false
 
+    /// Системное окно с вопросом. Отказ — CancellationError.
     @MainActor
-    func start() async throws {
+    func choose() async throws {
         let picker = SCContentSharingPicker.shared
         var options = SCContentSharingPickerConfiguration()
         options.showsMicrophoneControl = false
@@ -35,11 +37,15 @@ final class PhoneAudioCapture: NSObject {
             picker.remove(self)
         }
 
-        let filter = try await withCheckedThrowingContinuation { continuation in
+        filter = try await withCheckedThrowingContinuation { continuation in
             choice = continuation
             picker.present()
         }
+    }
 
+    @MainActor
+    func start() async throws {
+        guard let filter else { throw CancellationError() }
         let configuration = SCStreamConfiguration()
         configuration.capturesAudio = true
         // Иначе переводчик слышал бы сам себя.
@@ -120,6 +126,7 @@ final class PhoneAudioCapture {
     var onBuffer: ((AVAudioPCMBuffer) -> Void)?
     var onStopped: (() -> Void)?
 
+    @MainActor func choose() async throws { throw CaptureError.unavailable }
     @MainActor func start() async throws { throw CaptureError.unavailable }
     @MainActor func stop() {}
 }

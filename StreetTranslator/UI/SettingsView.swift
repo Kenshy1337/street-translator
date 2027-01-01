@@ -29,17 +29,18 @@ struct SettingsView: View {
                         Slider(value: $model.minLevelDb, in: -70 ... -25, step: 1)
                     }
                 } header: {
-                    Text("Вокруг")
+                    Text("Люди рядом")
                 } footer: {
                     Text("Чем правее, тем ближе должен быть человек. Сейчас вокруг \(Int(model.status.levelDb)) дБ.")
                 }
 
                 Section {
-                    Toggle("Приглушать видео", isOn: $model.ducksOriginal)
+                    Toggle("Переводить звук телефона", isOn: $model.includesPhone)
+                    if model.includesPhone { Toggle("Приглушать оригинал", isOn: $model.ducksOriginal) }
                 } header: {
-                    Text("Телефон")
+                    Text("Видео и приложения")
                 } footer: {
-                    Text("Оригинал звучит тише, чтобы перевод было хорошо слышно.")
+                    Text("При каждом запуске iOS спрашивает разрешение на захват экрана. Если откажешься, я буду слушать только людей рядом. Картинка экрана не используется и не сохраняется.")
                 }
                 .disabled(model.isRunning)
 
@@ -66,6 +67,6 @@ struct SettingsView: View {
             .toolbar { Button("Готово", systemImage: "checkmark") { dismiss() } }
         }
         .fontDesign(.rounded)
-        .tint(Palette.drop[1])
+        .tint(Palette.emerald)
     }
 }
