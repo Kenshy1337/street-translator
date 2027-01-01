@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<title>Переводчик</title>
+<style>
+:root { color-scheme: light dark; --bg:#f6f5f1; --fg:#1b1c1a; --dim:#62655e; --line:#d5d4cc; --go:#1d6b4f; --stop:#b3382c; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141614; --fg:#eceee8; --dim:#9da297; --line:#343833; --go:#2f8f6b; --stop:#cf5043; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.45 -apple-system, system-ui, sans-serif; }
+main { min-height:100dvh; max-width:560px; margin:auto; display:flex; flex-direction:column; gap:14px;
+  padding:calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom)); }
+#text { flex:1; display:flex; flex-direction:column; justify-content:flex-end; gap:12px; overflow-wrap:anywhere; }
+#translation { font-size:25px; line-height:1.3; margin:0; }
+#original, .row, small, summary { color:var(--dim); }
+#original { margin:0; }
+#message { color:var(--stop); margin:0; }
+#message:empty { display:none; }
+.row { display:flex; justify-content:space-between; gap:12px; font-size:15px; font-variant-numeric:tabular-nums; }
+#go { border:0; border-radius:14px; min-height:56px; font:600 19px system-ui; color:#fff; background:var(--go); }
+#go.on { background:var(--stop); }
+details { border-top:1px solid var(--line); padding-top:10px; }
+label { display:block; margin:14px 0 0; }
+input, select { width:100%; font:inherit; margin-top:5px; }
+input:not([type=range]), select { padding:10px; border:1px solid var(--line); border-radius:9px; background:transparent; color:inherit; }
+</style>
+</head>
+<body>
+<main>
+  <div id="text">
+    <p id="original"></p>
+    <p id="translation" aria-live="polite">Здесь появится перевод</p>
+  </div>
+  <p id="message" role="alert"></p>
+  <div class="row"><span id="state">Выключено</span><span id="level"></span></div>
+  <div class="row"><span id="sent">Отправлено 0 из 0 с</span><span id="cost">≈ $0.0000</span></div>
+  <button id="go">Старт</button>
+  <details id="settings">
+    <summary>Настройки</summary>
+    <label>Ключ Gemini API <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <small>Хранится только в этом браузере.</small>
+    <label>Микрофон <select id="mic"><option value="">По умолчанию</option></select></label>
+    <small>Список появится после первого старта. Выбирай микрофон iPhone, а не AirPods.</small>
+    <label>Переводить на <select id="lang"><option value="ru">Русский</option><option value="en">English</option><option value="de">Deutsch</option></select></label>
+    <label>Модель <select id="model"><option>gemini-4-live-translate</option><option>gemini-3.5-live-translate-preview</option></select></label>
+    <label>Не переводить тише <span id="minOut"></span> дБ <input id="min" type="range" min="-75" max="-25" value="-65"></label>
+    <label>Громкость перевода <span id="volOut"></span>% <input id="vol" type="range" min="20" max="200" value="100"></label>
+    <label>Лимит за запуск, $ <input id="budget" type="number" inputmode="decimal" min="0.05" step="0.05" value="1"></label>
+  </details>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+<script>
+'use strict';
+const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+const VAD = 'https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.24/dist/silero_vad_v5.onnx';
+const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const RATE = 16000, WIN = 512, CHUNK = WIN * 3; // 96 мс
+const PREROLL = 8, HANGOVER = 18;               // ~0,8 с до речи и ~1,7 с после
+const $ = id => document.getElementById(id);
+
+// Настройки
+const saved = ['key', 'lang', 'model', 'min', 'vol', 'budget', 'mic'];
+const store = { get(k) { try { return localStorage.getItem('st.' + k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem('st.' + k, v); } catch {} } };
+for (const k of saved) {
+  const v = store.get(k);
+  if (v !== null && k !== 'mic') $(k).value = v;
+  $(k).addEventListener('input', () => { store.set(k, $(k).value.trim()); labels(); });
+}
+function labels() { $('minOut').textContent = $('min').value; $('volOut').textContent = $('vol').value; }
+labels();
+if (!$('key').value) $('settings').open = true;
+
+// Звук
+const db = p => p > 0 ? Math.max(-100, 10 * Math.log10(p)) : -100;
+const power = s => s.reduce((a, x) => a + x * x, 0) / s.length;
+function toBase64(samples) {
+  const bytes = new Uint8Array(samples.length * 2), view = new DataView(bytes.buffer);
+  samples.forEach((x, i) => view.setInt16(i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function fromBase64(b64) {
+  const raw = atob(b64), view = new DataView(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) view.setUint8(i, raw.charCodeAt(i));
+  return Float32Array.from({ length: raw.length >> 1 }, (_, i) => view.getInt16(i * 2, true) / 32768);
+}
+// Далёкий голос -> тихий перевод, близкий -> громкий.
+function gainFor(level) {
+  const pos = Math.max(0, Math.min(1, (level + 60) / 35));
+  return 10 ** (-18 * (1 - pos) / 20);
+}
+function resampler(from) { // усреднение: заодно срезает частоты, которых нет в 16 кГц
+  const step = from / RATE; let acc = 0, n = 0, pos = 0;
+  return input => {
+    const out = [];
+    for (const x of input) { acc += x; n++; pos++; if (pos >= step) { out.push(acc / n); acc = n = 0; pos -= step; } }
+    return out;
+  };
+}
+
+let vadModel;
+async function loadVad() {
+  if (vadModel) return vadModel;
+  if (!window.ort) throw new Error('Не загрузился детектор речи. Проверь интернет и обнови страницу.');
+  ort.env.wasm.wasmPaths = ORT; ort.env.wasm.numThreads = 1;
+  return vadModel = await ort.InferenceSession.create(VAD, { executionProviders: ['wasm'] });
+}
+
+let run = null;
+async function start() {
+  const key = $('key').value.trim();
+  if (!key) { $('settings').open = true; throw new Error('Впиши ключ Gemini API в настройках.'); }
+  const me = run = { alive: true, listened: 0, sent: 0, received: 0, pending: [], preroll: [], history: [],
+    open: false, quiet: 0, ready: false, failures: 0, playAt: 0, gain: 0.5, sources: new Set() };
+  // Контекст создаём сразу по нажатию, иначе Safari не разрешит звук.
+  if (navigator.audioSession) try { navigator.audioSession.type = 'play-and-record'; } catch {}
+  me.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  me.ctx.resume();
+  const mic = $('mic').value || store.get('mic');
+  const ask = id => navigator.mediaDevices.getUserMedia({ audio: {
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(id ? { deviceId: { exact: id } } : {}) } });
+  try { me.stream = await ask(mic); }
+  catch (e) {
+    if (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e;
+    me.stream = await ask('');
+  }
+  if (!me.alive) { cleanup(me); return; }
+  me.stream.getAudioTracks()[0].onended = () => { if (run === me) stop('Микрофон отключился. Нажми «Старт» ещё раз.'); };
+  listMics(me.stream);
+  const vad = await loadVad();
+  const code = "registerProcessor('tap', class extends AudioWorkletProcessor { process(i) { if (i[0][0]) this.port.postMessage(i[0][0].slice()); return true; } })";
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+  await me.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+  if (!me.alive) { cleanup(me); return; }
+
+  const tap = me.tap = new AudioWorkletNode(me.ctx, 'tap');
+  const mute = me.ctx.createGain(); mute.gain.value = 0;
+  me.ctx.createMediaStreamSource(me.stream).connect(tap).connect(mute).connect(me.ctx.destination);
+  const resample = resampler(me.ctx.sampleRate);
+  let samples = [], chain = Promise.resolve();
+  let state = new ort.Tensor('float32', new Float32Array(256), [2, 1, 128]), context = new Float32Array(64);
+  const sr = new ort.Tensor('int64', BigInt64Array.of(BigInt(RATE)), []);
+  const detect = async window => {
+    const input = new Float32Array(64 + WIN); input.set(context); input.set(window, 64);
+    context = input.slice(-64);
+    const out = await vad.run({ input: new ort.Tensor('float32', input, [1, input.length]), state, sr });
+    state = out.stateN; return out.output.data[0];
+  };
+  tap.port.onmessage = e => {
+    samples.push(...resample(e.data));
+    while (samples.length >= CHUNK) {
+      const chunk = samples.slice(0, CHUNK); samples = samples.slice(CHUNK);
+      chain = chain.then(async () => {
+        if (!me.alive) return;
+        let p = 0;
+        for (let i = 0; i < CHUNK; i += WIN) p = Math.max(p, await detect(chunk.slice(i, i + WIN)));
+        if (me.alive) gate(me, chunk, p);
+      }).catch(err => { if (run === me) stop('Детектор речи: ' + err.message); });
+    }
+  };
+  connect(me);
+  lockScreen(me);
+}
+
+// Решает, что отправлять: в тишине ничего, при речи ещё и кусочек до её начала.
+function gate(me, chunk, confidence) {
+  const level = db(power(chunk)), loud = level >= +$('min').value;
+  me.listened += CHUNK / RATE;
+  if (me.open) {
+    me.quiet = confidence >= 0.35 && loud ? 0 : me.quiet + 1;
+    me.pending.push(chunk);
+    if (me.quiet >= HANGOVER) { me.open = false; me.quiet = 0; }
+  } else {
+    me.preroll.push(chunk);
+    if (me.preroll.length > PREROLL) me.preroll.shift();
+    if (confidence >= 0.6 && loud) { me.open = true; me.quiet = 0; me.pending.push(...me.preroll); me.preroll = []; }
+  }
+  const now = performance.now() / 1000;
+  if (me.open && confidence >= 0.35) me.history.push([now, 10 ** (level / 10)]);
+  me.history = me.history.filter(h => h[0] > now - 15);
+  if (me.pending.length > 100) me.pending = me.pending.slice(-100);
+  if (me.pending.length) { connect(me); flush(me); }
+  show(me, level);
+}
+
+function show(me, level) {
+  const dollars = me.sent * 25 * 3.5e-6 + me.received * 25 * 21e-6;
+  $('state').textContent = me.open ? 'Слышу речь' : 'Тишина, не тратим';
+  $('level').textContent = Math.round(level) + ' дБ';
+  $('sent').textContent = `Отправлено ${Math.round(me.sent)} из ${Math.round(me.listened)} с`;
+  $('cost').textContent = '≈ $' + dollars.toFixed(4);
+  if (dollars >= (+$('budget').value || 1)) stop('Достигнут лимит расходов.');
+}
+
+// Gemini
+function connect(me) {
+  if (me.ws || !me.alive || me.retrying) return;
+  const ws = me.ws = new WebSocket(WS + '?key=' + encodeURIComponent($('key').value.trim()));
+  ws.binaryType = 'arraybuffer'; me.ready = false;
+  ws.onopen = () => ws.send(JSON.stringify({ setup: {
+    model: 'models/' + $('model').value,
+    generationConfig: { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: $('lang').value, echoTargetLanguage: false } },
+    inputAudioTranscription: {}, outputAudioTranscription: {} } }));
+  ws.onmessage = e => {
+    if (!me.alive) return;
+    let msg; try { msg = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)); } catch { return; }
+    if (msg.setupComplete) { me.ready = true; me.failures = 0; flush(me); }
+    const c = msg.serverContent; if (!c) return;
+    if (c.inputTranscription?.text) append('original', c.inputTranscription.text);
+    if (c.outputTranscription?.text) append('translation', c.outputTranscription.text);
+    for (const part of c.modelTurn?.parts || []) if (part.inlineData?.data) play(me, fromBase64(part.inlineData.data));
+  };
+  ws.onclose = e => {
+    if (me.ws !== ws || !me.alive) return;
+    me.ws = null;
+    if (me.ready) { me.ready = false; return; } // сессия закончилась: новая откроется со следующей речью
+    if (++me.failures >= 3) return stop('Gemini не отвечает: ' + (e.reason || 'проверь ключ и интернет') + '.');
+    me.retrying = true;
+    setTimeout(() => { me.retrying = false; connect(me); }, 1000 * me.failures);
+  };
+}
+function flush(me) {
+  if (!me.ready || me.ws?.readyState !== 1) return;
+  for (const chunk of me.pending) {
+    me.ws.send(JSON.stringify({ realtimeInput: { audio: { data: toBase64(chunk), mimeType: 'audio/pcm;rate=16000' } } }));
+    me.sent += chunk.length / RATE;
+  }
+  me.pending = [];
+}
+const texts = { original: '', translation: '' };
+function append(id, text) { texts[id] = (texts[id] + text).slice(-400); $(id).textContent = texts[id]; }
+
+function play(me, voice) {
+  if (!voice.length) return;
+  me.received += voice.length / 24000;
+  // Перевод отстаёт, поэтому берём громкость речи из прошлого, а не текущую.
+  const now = performance.now() / 1000, past = me.history.filter(h => h[0] >= now - 6 && h[0] <= now - 1);
+  if (past.length) me.gain = gainFor(db(past.reduce((a, h) => a + h[1], 0) / past.length));
+  const buffer = me.ctx.createBuffer(1, voice.length, 24000); buffer.copyToChannel(voice, 0);
+  const src = me.ctx.createBufferSource(), vol = me.ctx.createGain();
+  src.buffer = buffer; vol.gain.value = me.gain * $('vol').value / 100;
+  src.connect(vol).connect(me.ctx.destination);
+  me.playAt = Math.max(me.playAt, me.ctx.currentTime + 0.05);
+  src.start(me.playAt); me.playAt += buffer.duration;
+  me.sources.add(src); src.onended = () => me.sources.delete(src);
+}
+
+async function listMics(stream) {
+  const current = stream.getAudioTracks()[0].getSettings().deviceId;
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId);
+  $('mic').replaceChildren(new Option('По умолчанию', ''), ...mics.map(d => new Option(d.label || 'Микрофон', d.deviceId)));
+  if (mics.some(d => d.deviceId === current)) $('mic').value = current;
+}
+async function lockScreen(me) { try { me.lock = await navigator.wakeLock?.request('screen'); if (!me.alive) me.lock?.release(); } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && run) { lockScreen(run); run.ctx.resume(); } });
+
+function cleanup(me) {
+  me.alive = false;
+  me.ws?.close(); me.stream?.getTracks().forEach(t => t.stop());
+  me.sources.forEach(s => { try { s.stop(); } catch {} });
+  me.lock?.release?.(); if (me.ctx?.state !== 'closed') me.ctx?.close();
+}
+function stop(reason = '') {
+  if (run) cleanup(run);
+  run = null;
+  $('message').textContent = reason; $('state').textContent = 'Выключено'; $('level').textContent = '';
+  $('go').textContent = 'Старт'; $('go').className = '';
+}
+$('go').onclick = async () => {
+  if (run) return stop();
+  $('message').textContent = ''; texts.original = texts.translation = '';
+  $('original').textContent = $('translation').textContent = '';
+  $('go').textContent = 'Стоп'; $('go').className = 'on'; $('state').textContent = 'Запускаю…';
+  const attempt = start(), me = run;
+  try { await attempt; }
+  catch (e) { if (run === me) stop(e.name === 'NotAllowedError' ? 'Нет доступа к микрофону. Разреши его в Safari.' : e.message); }
+};
+</script>
+</body>
+</html>
