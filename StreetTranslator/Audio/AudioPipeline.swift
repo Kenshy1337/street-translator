@@ -58,7 +58,10 @@ final class AudioPipeline {
     func start() async throws {
         // Окно захвата показываем первым: от ответа зависит, как настроить звук.
         // Отказ — не ошибка, тогда слушаем только людей рядом.
-        let hasPhone = settings.includesPhone && (try? await capture.choose()) != nil
+        var hasPhone = false
+        if settings.includesPhone {
+            hasPhone = (try? await capture.choose()) != nil
+        }
         guard !isStopped else { throw CancellationError() }
 
         try configureSession(hasPhone: hasPhone)
