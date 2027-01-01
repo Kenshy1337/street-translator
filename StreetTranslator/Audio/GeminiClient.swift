@@ -1,0 +1,134 @@
+import Foundation
+
+/// WebSocket к Gemini. Подключается сам, когда есть что отправить,
+/// и переподключается, если сервер закрыл сессию (у Live API они ограничены по времени).
+final class GeminiClient {
+    var onEvent: ((GeminiProtocol.ServerEvent) -> Void)?
+    var onSent: ((Int) -> Void)?
+    var onFatal: ((String) -> Void)?
+
+    private let apiKey: String
+    private let model: String
+    private let targetLanguage: String
+    private let queue = DispatchQueue(label: "gemini.client")
+    private let session = URLSession(configuration: .default)
+    private var task: URLSessionWebSocketTask?
+    private var isReady = false
+    private var isStopped = false
+    private var failures = 0
+    private var pending: [Data] = []
+    private let maxPending = 100 // 10 секунд
+
+    init(apiKey: String, model: String, targetLanguage: String) {
+        self.apiKey = apiKey
+        self.model = model
+        self.targetLanguage = targetLanguage
+    }
+
+    func connect() { queue.async { self.openIfNeeded() } }
+
+    func send(_ chunks: [Data]) {
+        queue.async {
+            guard !self.isStopped else { return }
+            self.pending.append(contentsOf: chunks)
+            if self.pending.count > self.maxPending {
+                self.pending.removeFirst(self.pending.count - self.maxPending)
+            }
+            self.openIfNeeded()
+            self.flush()
+        }
+    }
+
+    func stop() {
+        queue.async {
+            self.isStopped = true
+            self.pending.removeAll()
+            self.task?.cancel(with: .normalClosure, reason: nil)
+            self.task = nil
+            self.session.invalidateAndCancel()
+        }
+    }
+
+    private func openIfNeeded() {
+        guard task == nil, !isStopped else { return }
+        isReady = false
+        var request = URLRequest(url: GeminiProtocol.endpoint)
+        // Ключ в заголовке, а не в адресе: адреса часто попадают в логи.
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        let socket = session.webSocketTask(with: request)
+        socket.maximumMessageSize = 16 * 1024 * 1024
+        task = socket
+        socket.resume()
+        receive(on: socket)
+        do {
+            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage)
+            socket.send(.string(setup)) { [weak self] error in
+                if let error { self?.fail(socket, error) }
+            }
+        } catch {
+            fail(socket, error)
+        }
+    }
+
+    private func flush() {
+        guard isReady, let socket = task, !pending.isEmpty else { return }
+        let chunks = pending
+        pending.removeAll()
+        for chunk in chunks {
+            guard let message = try? GeminiProtocol.audio(chunk) else { continue }
+            socket.send(.string(message)) { [weak self] error in
+                if let error { self?.fail(socket, error) }
+            }
+            onSent?(chunk.count)
+        }
+    }
+
+    private func receive(on socket: URLSessionWebSocketTask) {
+        socket.receive { [weak self] result in
+            guard let self else { return }
+            self.queue.async {
+                guard socket === self.task else { return }
+                switch result {
+                case .success(let message):
+                    let data: Data
+                    switch message {
+                    case .data(let raw): data = raw
+                    case .string(let text): data = Data(text.utf8)
+                    @unknown default: data = Data()
+                    }
+                    for event in GeminiProtocol.parse(data) {
+                        if event == .ready {
+                            self.isReady = true
+                            self.failures = 0
+                            self.flush()
+                        }
+                        self.onEvent?(event)
+                    }
+                    self.receive(on: socket)
+                case .failure(let error):
+                    self.fail(socket, error)
+                }
+            }
+        }
+    }
+
+    private func fail(_ socket: URLSessionWebSocketTask, _ error: Error) {
+        queue.async {
+            guard socket === self.task, !self.isStopped else { return }
+            let wasReady = self.isReady
+            self.task = nil
+            self.isReady = false
+            socket.cancel()
+            // Рабочая сессия просто закончилась — новая откроется со следующей речью.
+            if wasReady { return }
+
+            self.failures += 1
+            if self.failures >= 3 {
+                let reason = socket.closeReason.flatMap { String(data: $0, encoding: .utf8) }
+                self.onFatal?(reason ?? error.localizedDescription)
+            } else {
+                self.queue.asyncAfter(deadline: .now() + Double(self.failures)) { self.openIfNeeded() }
+            }
+        }
+    }
+}

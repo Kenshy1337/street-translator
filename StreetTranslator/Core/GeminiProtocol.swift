@@ -1,0 +1,72 @@
+import Foundation
+
+/// Формат сообщений Gemini Live API.
+/// https://ai.google.dev/gemini-api/docs/live-api/live-translate
+enum GeminiProtocol {
+    static let endpoint = URL(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")!
+    static let inputRate: Double = 16_000
+    static let outputRate: Double = 24_000
+
+    enum ServerEvent: Equatable {
+        case ready
+        case audio(Data)
+        case original(String)
+        case translation(String)
+    }
+
+    static func setup(model: String, targetLanguage: String) throws -> String {
+        try json([
+            "setup": [
+                "model": "models/\(model)",
+                "generationConfig": [
+                    "responseModalities": ["AUDIO"],
+                    "translationConfig": [
+                        "targetLanguageCode": targetLanguage,
+                        // Речь, которая уже на нужном языке, не повторяем.
+                        "echoTargetLanguage": false,
+                    ] as [String: Any],
+                ] as [String: Any],
+                "inputAudioTranscription": [String: Any](),
+                "outputAudioTranscription": [String: Any](),
+            ] as [String: Any],
+        ])
+    }
+
+    static func audio(_ pcm: Data) throws -> String {
+        try json([
+            "realtimeInput": [
+                "audio": [
+                    "data": pcm.base64EncodedString(),
+                    "mimeType": "audio/pcm;rate=16000",
+                ],
+            ],
+        ])
+    }
+
+    static func parse(_ data: Data) -> [ServerEvent] {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        var events: [ServerEvent] = []
+        if root["setupComplete"] != nil { events.append(.ready) }
+
+        guard let content = root["serverContent"] as? [String: Any] else { return events }
+        if let text = (content["inputTranscription"] as? [String: Any])?["text"] as? String, !text.isEmpty {
+            events.append(.original(text))
+        }
+        if let text = (content["outputTranscription"] as? [String: Any])?["text"] as? String, !text.isEmpty {
+            events.append(.translation(text))
+        }
+        let parts = (content["modelTurn"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+        for part in parts {
+            if let inline = part["inlineData"] as? [String: Any],
+               let base64 = inline["data"] as? String,
+               let pcm = Data(base64Encoded: base64), !pcm.isEmpty {
+                events.append(.audio(pcm))
+            }
+        }
+        return events
+    }
+
+    private static func json(_ object: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+}
