@@ -41,6 +41,7 @@ final class SpeechChannel {
     private var samples: [Float] = []
     private var confidence = 0.0
     private var backlog: TimeInterval = 0
+    private var lastVoice: TimeInterval = -.infinity
 
     init(source: SoundSource, client: GeminiClient, queue: DispatchQueue) throws {
         self.source = source
@@ -108,7 +109,8 @@ final class SpeechChannel {
         let now = ProcessInfo.processInfo.systemUptime
         let wasOpen = gate.isOpen
         levelDb = PCM.levelDb(chunk)
-        let toSend = gate.process(PCM.encodeInt16(chunk), confidence: confidence, levelDb: levelDb)
+        let toSend = gate.process(PCM.encodeInt16(chunk), confidence: confidence, levelDb: levelDb,
+                                  isTranslating: backlog > 0.1 || now - lastVoice < 1.5)
         if gate.isOpen, confidence >= gate.keepConfidence { loudness.add(levelDb: levelDb, at: now) }
         if !wasOpen, gate.isOpen { latency.speechStarted(at: now) }
         if !toSend.isEmpty { client.send(toSend) }
@@ -126,8 +128,15 @@ final class SpeechChannel {
         let now = ProcessInfo.processInfo.systemUptime
         let duration = Double(voice.count) / GeminiProtocol.outputRate
         cost.received(duration)
-        latency.audioArrived(at: now)
-        onLatency?(latency)
+
+        // Вместе с речью модель присылает и паузы.
+        if PCM.levelDb(voice) > -50 {
+            lastVoice = now
+            latency.audioArrived(at: now)
+            onLatency?(latency)
+        } else if backlog > 0.3 {
+            return // отстаём: паузу можно не проигрывать
+        }
 
         // Людей рядом переводим так же громко, как они говорят; видео — ровно.
         // Громкость вшиваем в сам фрагмент: у разных фраз в очереди она разная.

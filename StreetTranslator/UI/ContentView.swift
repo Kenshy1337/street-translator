@@ -15,72 +15,52 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack {
-            Backdrop(mood: mood)
+        NavigationStack {
             VStack(spacing: 0) {
-                header
                 transcript
-                orbButton
-                status
+                Button { Task { await model.toggle() } } label: {
+                    LiquidOrb(mood: mood, loudness: loudness).contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.isRunning ? "Остановить перевод" : "Начать перевод")
+                Text(status)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                    .animation(.default, value: status)
+                    .padding(.bottom, 32)
             }
-            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity)
+            .background { glow }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { languageMenu }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Настройки", systemImage: "slider.horizontal.3") { showSettings = true }
+                }
+            }
         }
-        .fontDesign(.rounded)
-        .sensoryFeedback(.impact(flexibility: .soft), trigger: model.isRunning)
+        .tint(.primary)
+        .sensoryFeedback(.impact, trigger: model.isRunning)
         .sheet(isPresented: $showSettings) { SettingsView(model: model) }
         .onChange(of: model.needsKey) { _, needed in
             if needed { showSettings = true; model.needsKey = false }
         }
     }
 
-    // MARK: - Верх
-
-    private var header: some View {
-        GlassEffectContainer {
-            HStack {
-                Menu {
-                    Picker("Переводить на", selection: $model.language) {
-                        ForEach(TranslatorModel.languages, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(TranslatorModel.languages.first { $0.0 == model.language }?.1 ?? "Язык")
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
-                    }
-                    .font(.headline)
-                    .padding(.horizontal, 18)
-                    .frame(height: 46)
-                    .contentShape(.capsule)
-                }
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .disabled(model.isRunning || model.isStarting)
-                .accessibilityLabel("Язык перевода")
-
-                Spacer()
-
-                Button { showSettings = true } label: {
-                    Image(systemName: "slider.horizontal.3").font(.headline).frame(width: 46, height: 46).contentShape(.circle)
-                }
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Настройки")
+    private var languageMenu: some View {
+        Menu(TranslatorModel.languages.first { $0.0 == model.language }.map { "На \($0.1.lowercased())" } ?? "Язык") {
+            Picker("Переводить на", selection: $model.language) {
+                ForEach(TranslatorModel.languages, id: \.0) { Text($0.1).tag($0.0) }
             }
-            .foregroundStyle(.primary)
-            .buttonStyle(.plain)
         }
-        .padding(.top, 6)
+        .disabled(model.isRunning || model.isStarting)
     }
-
-    // MARK: - Перевод
 
     private var transcript: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if let message = model.message {
-                    Label(message, systemImage: "exclamationmark.circle.fill")
-                        .font(.callout.weight(.medium))
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassEffect(.regular.tint(Palette.emerald.opacity(0.3)), in: .rect(cornerRadius: 22))
+                    Text(message).font(.title3).foregroundStyle(.red)
                 }
                 if !model.translation.isEmpty {
                     Text(model.original).font(.callout).foregroundStyle(.secondary)
@@ -88,49 +68,27 @@ struct ContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 24)
+            .padding(24)
         }
         .defaultScrollAnchor(.bottom)
         .scrollIndicators(.hidden)
-        // Старые фразы мягко уходят вверх.
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14)], startPoint: .top, endPoint: .bottom))
     }
 
-    // MARK: - Капля
+    /// Едва заметный свет за каплей, чтобы стеклу было что преломлять.
+    private var glow: some View {
+        RadialGradient(colors: [.emerald.opacity(mood == .off ? 0.1 : 0.4), .clear],
+                       center: .init(x: 0.5, y: 0.76), startRadius: 0, endRadius: 330)
+            .ignoresSafeArea()
+            .animation(.easeInOut(duration: 0.8), value: mood)
+    }
 
-    private var orbButton: some View {
-        Button { Task { await model.toggle() } } label: {
-            LiquidOrb(mood: mood, loudness: loudness).contentShape(.circle)
+    private var status: String {
+        if model.isStarting { return model.includesPhone ? "Разреши захват экрана" : "Включаюсь" }
+        switch mood {
+        case .off: return "Нажми, чтобы начать"
+        case .listening: return "Слушаю"
+        case .hearing: return "Слышу речь"
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(model.isRunning ? "Остановить перевод" : "Начать перевод")
-    }
-
-    private var status: some View {
-        VStack(spacing: 4) {
-            Text(title)
-                .font(.title2.weight(.bold))
-                .contentTransition(.opacity)
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .animation(.default, value: title)
-        .frame(minHeight: 72, alignment: .top)
-        .padding(.bottom, 24)
-    }
-
-    private var title: String {
-        if model.isStarting { return "Включаюсь" }
-        guard model.isRunning else { return "Нажми на каплю" }
-        if model.status.isSpeech { return "Слышу речь" }
-        return model.status.sources == [.phone] ? "Слушаю телефон" : model.status.sources == [.around] ? "Слушаю людей рядом" : "Слушаю всё"
-    }
-
-    private var subtitle: String {
-        if model.isStarting { return model.includesPhone ? "Разреши захват, чтобы я слышал и видео" : "Секунду" }
-        return model.isRunning ? "Нажми, чтобы остановить" : "Переведу людей рядом и видео в телефоне"
     }
 }
 

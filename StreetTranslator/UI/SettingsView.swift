@@ -66,7 +66,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Готово", systemImage: "checkmark") { dismiss() } }
         }
-        .fontDesign(.rounded)
-        .tint(Palette.emerald)
+        
+        .tint(.emerald)
     }
 }

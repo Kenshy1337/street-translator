@@ -10,6 +10,7 @@ final class GeminiClient {
     private let apiKey: String
     private let model: String
     private let targetLanguage: String
+    private let endpoint: URL
     private let queue = DispatchQueue(label: "gemini.client")
     private let session = URLSession(configuration: .default)
     private var task: URLSessionWebSocketTask?
@@ -19,10 +20,11 @@ final class GeminiClient {
     private var pending: [Data] = []
     private let maxPending = 100 // 10 секунд
 
-    init(apiKey: String, model: String, targetLanguage: String) {
+    init(apiKey: String, model: String, targetLanguage: String, endpoint: URL = GeminiProtocol.endpoint) {
         self.apiKey = apiKey
         self.model = model
         self.targetLanguage = targetLanguage
+        self.endpoint = endpoint
     }
 
     func connect() { queue.async { self.openIfNeeded() } }
@@ -52,7 +54,7 @@ final class GeminiClient {
     private func openIfNeeded() {
         guard task == nil, !isStopped else { return }
         isReady = false
-        var request = URLRequest(url: GeminiProtocol.endpoint)
+        var request = URLRequest(url: endpoint)
         // Ключ в заголовке, а не в адресе: адреса часто попадают в логи.
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         let socket = session.webSocketTask(with: request)

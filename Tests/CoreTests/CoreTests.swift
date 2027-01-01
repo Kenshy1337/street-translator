@@ -2,38 +2,69 @@ import XCTest
 @testable import Core
 
 final class CoreTests: XCTestCase {
-    private func chunk(_ n: Int) -> Data { Data([UInt8(n)]) }
+    private func chunk(_ n: Int) -> Data { Data([UInt8(n), 0]) }
+
+    private func feed(_ gate: inout SpeechGate, _ data: Data, speech: Bool, db: Float = -30, translating: Bool = false) -> [Data] {
+        gate.process(data, confidence: speech ? 0.9 : 0, levelDb: db, isTranslating: translating)
+    }
 
     func testSilenceSendsNothing() {
         var gate = SpeechGate()
-        for i in 0..<100 { XCTAssertTrue(gate.process(chunk(i), confidence: 0.1, levelDb: -30).isEmpty) }
+        for i in 0..<100 { XCTAssertTrue(feed(&gate, chunk(i), speech: false).isEmpty) }
     }
 
     func testPrerollKeepsFirstWord() {
         var gate = SpeechGate()
-        for i in 0..<20 { _ = gate.process(chunk(i), confidence: 0, levelDb: -30) }
-        let sent = gate.process(chunk(20), confidence: 0.9, levelDb: -30)
-        XCTAssertEqual(sent, (9...20).map(chunk))
-        XCTAssertEqual(gate.process(chunk(21), confidence: 0.9, levelDb: -30), [chunk(21)])
+        for i in 0..<20 { _ = feed(&gate, chunk(i), speech: false) }
+        XCTAssertEqual(feed(&gate, chunk(20), speech: true), (9...20).map(chunk))
+        XCTAssertEqual(feed(&gate, chunk(21), speech: true), [chunk(21)])
     }
 
-    func testClosesAfterHangoverAndSurvivesShortPause() {
+    func testShortPauseDoesNotClose() {
         var gate = SpeechGate()
-        _ = gate.process(chunk(0), confidence: 0.9, levelDb: -30)
-        for _ in 0..<10 { _ = gate.process(chunk(1), confidence: 0, levelDb: -30) }
+        _ = feed(&gate, chunk(0), speech: true)
+        for _ in 0..<10 { _ = feed(&gate, chunk(1), speech: false) }
         XCTAssertTrue(gate.isOpen)
-        _ = gate.process(chunk(1), confidence: 0.9, levelDb: -30)
-        var sent = 0
-        for _ in 0..<50 { sent += gate.process(chunk(1), confidence: 0, levelDb: -30).count }
+    }
+
+    func testTailLastsWhileTranslationIsPlaying() {
+        var gate = SpeechGate()
+        _ = feed(&gate, chunk(0), speech: true)
+        for _ in 0..<80 { XCTAssertEqual(feed(&gate, chunk(1), speech: false, translating: true).count, 1) }
         XCTAssertFalse(gate.isOpen)
-        XCTAssertEqual(sent, gate.hangoverChunks)
+        XCTAssertTrue(feed(&gate, chunk(1), speech: false).isEmpty, "перевод договорил, дальше тишина бесплатна")
+        XCTAssertEqual(gate.state, .closed)
+    }
+
+    func testTailNeverRunsForever() {
+        var gate = SpeechGate()
+        _ = feed(&gate, chunk(0), speech: true)
+        var sent = 0
+        for _ in 0..<1000 { sent += feed(&gate, chunk(1), speech: false, translating: true).count }
+        XCTAssertEqual(sent, gate.hangoverChunks + gate.maxTailChunks)
+    }
+
+    func testSpeechDuringTailReopensWithPreroll() {
+        var gate = SpeechGate()
+        _ = feed(&gate, chunk(0), speech: true)
+        for _ in 0..<30 { _ = feed(&gate, chunk(1), speech: false) }
+        XCTAssertFalse(gate.isOpen)
+        XCTAssertEqual(feed(&gate, chunk(7), speech: true).last, chunk(7))
+        XCTAssertTrue(gate.isOpen)
+    }
+
+    func testHushIsQuietButNotZero() {
+        let hush = PCM.decodeInt16(SpeechGate.hush(bytes: 3200))
+        XCTAssertEqual(hush.count, 1600)
+        XCTAssertLessThan(PCM.levelDb(hush), -70)
+        XCTAssertGreaterThan(PCM.levelDb(hush), PCM.silenceDb)
     }
 
     func testQuietSpeechIsBackground() {
         var gate = SpeechGate()
         gate.minLevelDb = -45
-        XCTAssertTrue(gate.process(chunk(0), confidence: 0.9, levelDb: -50).isEmpty)
-        XCTAssertFalse(gate.process(chunk(1), confidence: 0.9, levelDb: -40).isEmpty)
+        XCTAssertTrue(feed(&gate, chunk(0), speech: true, db: -50).isEmpty)
+        XCTAssertFalse(feed(&gate, chunk(1), speech: true, db: -40).isEmpty)
     }
 
     func testLoudnessFollowsSpeaker() {
