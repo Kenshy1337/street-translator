@@ -89,8 +89,8 @@ final class CoreTests: XCTestCase {
     }
 
     func testPacerSpeedsUpOnlyWithBacklog() {
-        XCTAssertEqual(PlaybackPacer.rate(backlog: 0.3), 1)
-        XCTAssertGreaterThan(PlaybackPacer.rate(backlog: 1.5), 1)
+        XCTAssertEqual(PlaybackPacer.rate(backlog: 0.2), 1)
+        XCTAssertGreaterThan(PlaybackPacer.rate(backlog: 0.8), 1)
         XCTAssertEqual(PlaybackPacer.rate(backlog: 30), PlaybackPacer.maxRate)
     }
 
