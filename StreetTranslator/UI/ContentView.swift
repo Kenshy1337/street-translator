@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject private var model = TranslatorModel.shared
     @State private var showSettings = false
+    @Environment(\.colorScheme) private var scheme
 
     private var mood: Mood {
         guard model.isRunning else { return .off }
@@ -76,7 +77,7 @@ struct ContentView: View {
 
     /// Едва заметный свет за каплей, чтобы стеклу было что преломлять.
     private var glow: some View {
-        RadialGradient(colors: [.emerald.opacity(mood == .off ? 0.1 : 0.4), .clear],
+        RadialGradient(colors: [.emerald.opacity(mood == .off ? 0.08 : scheme == .dark ? 0.4 : 0.22), .clear],
                        center: .init(x: 0.5, y: 0.76), startRadius: 0, endRadius: 330)
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.8), value: mood)

@@ -6,8 +6,8 @@ extension Color {
     static let emerald = Color(red: 0.06, green: 0.42, blue: 0.32)
 }
 
-/// Одна капля жидкого стекла. Когда рядом говорят, от неё отходят капли поменьше
-/// и сливаются обратно. Всё остальное время она спокойна.
+/// Капля жидкого стекла. Когда рядом говорят, она мягко переливается в такт голосу.
+/// Всё остальное время спокойна.
 struct LiquidOrb: View {
     var mood: Mood
     var loudness: Double // 0…1
@@ -15,17 +15,17 @@ struct LiquidOrb: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let size: CGFloat = 148
-    private let droplets: [(size: CGFloat, speed: Double, phase: Double)] = [(46, 0.5, 0.4), (34, -0.4, 2.5), (40, 0.35, 4.4)]
+    private let droplets: [(size: CGFloat, speed: Double, phase: Double)] = [(112, 0.9, 0.4), (98, -0.7, 2.5), (106, 0.55, 4.4)]
 
     var body: some View {
         TimelineView(.animation(paused: mood != .hearing || reduceMotion)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
-            GlassEffectContainer(spacing: 22) {
+            GlassEffectContainer(spacing: 40) {
                 ZStack {
                     ForEach(droplets.indices, id: \.self) { index in
                         let item = droplets[index]
                         let angle = item.phase + time * item.speed
-                        let distance = mood == .hearing && !reduceMotion ? 64 + loudness * 42 : 0
+                        let distance = mood == .hearing && !reduceMotion ? 22 + loudness * 20 : 0
                         glass(item.size).offset(x: cos(angle) * distance, y: sin(angle) * distance)
                     }
                     glass(size)
@@ -47,6 +47,6 @@ struct LiquidOrb: View {
         Circle()
             .fill(.clear)
             .frame(width: diameter, height: diameter)
-            .glassEffect(.regular.tint(mood == .off ? nil : .emerald.opacity(0.75)).interactive(), in: .circle)
+            .glassEffect(.regular.tint(mood == .off ? nil : .emerald.opacity(0.6)).interactive(), in: .circle)
     }
 }
