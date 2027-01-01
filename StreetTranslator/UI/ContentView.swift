@@ -3,174 +3,201 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject private var model = TranslatorModel.shared
     @State private var showSettings = false
+    @Namespace private var glass
+
+    private var mood: Mood {
+        guard model.isRunning else { return .asleep }
+        return model.status.isSpeech ? .hearing : .listening
+    }
+
+    /// От -60 дБ (тихо) до -20 дБ (рядом говорят).
+    private var loudness: Double {
+        model.isRunning ? Double(max(0, min(1, (model.status.levelDb + 60) / 40))) : 0
+    }
 
     var body: some View {
         ZStack {
-            background
+            Backdrop(mood: mood)
             VStack(spacing: 0) {
                 header
                 transcript
-                listenButton
-                footer
+                mascotButton
+                status
+                sourcePicker
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 20)
         }
-        .preferredColorScheme(.dark)
-        .sensoryFeedback(.impact, trigger: model.isRunning)
+        .fontDesign(.rounded)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: model.isRunning)
+        .sensoryFeedback(.selection, trigger: model.source)
         .sheet(isPresented: $showSettings) { SettingsView(model: model) }
         .onChange(of: model.needsKey) { _, needed in
             if needed { showSettings = true; model.needsKey = false }
         }
     }
 
-    private var tint: Color {
-        guard model.isRunning else { return Color(white: 0.55) }
-        return model.status.isSpeech ? Color(red: 1, green: 0.72, blue: 0.42) : Color(red: 0.45, green: 0.72, blue: 0.68)
-    }
-
-    private var background: some View {
-        ZStack {
-            Color(red: 0.05, green: 0.07, blue: 0.08)
-            RadialGradient(colors: [tint.opacity(model.isRunning ? 0.28 : 0.08), .clear],
-                           center: .init(x: 0.5, y: 0.78), startRadius: 10, endRadius: 420)
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.6), value: model.status.isSpeech)
-        .animation(.easeInOut(duration: 0.6), value: model.isRunning)
-    }
+    // MARK: - Верх
 
     private var header: some View {
-        HStack {
-            Text(TranslatorModel.languages.first { $0.0 == model.language }.map { "На \($0.1.lowercased())" } ?? "")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button { showSettings = true } label: {
-                Image(systemName: "slider.horizontal.3").font(.title3).frame(width: 44, height: 44)
+        GlassEffectContainer {
+            HStack {
+                Menu {
+                    Picker("Переводить на", selection: $model.language) {
+                        ForEach(TranslatorModel.languages, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(TranslatorModel.languages.first { $0.0 == model.language }?.1 ?? "Язык")
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
+                    }
+                    .font(.headline)
+                    .padding(.horizontal, 18)
+                    .frame(height: 46)
+                    .contentShape(.capsule)
+                }
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .disabled(model.isRunning || model.isStarting)
+                .accessibilityLabel("Язык перевода")
+
+                Spacer()
+
+                Button { showSettings = true } label: {
+                    Image(systemName: "slider.horizontal.3").font(.headline).frame(width: 46, height: 46).contentShape(.circle)
+                }
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Настройки")
             }
-            .tint(.primary)
-            .accessibilityLabel("Настройки")
+            .foregroundStyle(.primary)
+            .buttonStyle(.plain)
         }
-        .padding(.top, 4)
+        .padding(.top, 6)
     }
+
+    // MARK: - Перевод
 
     private var transcript: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 if let message = model.message {
-                    Label(message, systemImage: "exclamationmark.circle")
-                        .font(.body)
-                        .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.48))
+                    Label(message, systemImage: "exclamationmark.circle.fill")
+                        .font(.callout.weight(.medium))
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .glassEffect(.regular.tint(Palette.coral.opacity(0.35)), in: .rect(cornerRadius: 22))
                 }
-                if model.translation.isEmpty {
-                    if model.message == nil {
-                        Text(model.isRunning ? "Слушаю. Перевод зазвучит в наушниках." : "Надень наушники и нажми на круг.")
-                            .font(.system(size: 30, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
+                if !model.translation.isEmpty {
                     Text(model.original).font(.callout).foregroundStyle(.secondary)
-                    Text(model.translation).font(.system(size: 30, weight: .semibold, design: .rounded))
+                    Text(model.translation).font(.title.weight(.semibold))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 20)
+            .padding(.vertical, 24)
         }
         .defaultScrollAnchor(.bottom)
         .scrollIndicators(.hidden)
+        // Старые фразы мягко уходят вверх.
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14)], startPoint: .top, endPoint: .bottom))
     }
 
-    private var listenButton: some View {
-        // От -60 дБ (тихо) до -20 дБ (рядом говорят).
-        let loudness = model.isRunning ? CGFloat(max(0, min(1, (model.status.levelDb + 60) / 40))) : 0
-        return Button { Task { await model.toggle() } } label: {
+    // MARK: - Капелька
+
+    private var mascotButton: some View {
+        Button { Task { await model.toggle() } } label: {
             ZStack {
-                Circle().fill(tint.opacity(0.12)).scaleEffect(1 + loudness * 0.45)
-                Circle().fill(tint.opacity(0.2)).scaleEffect(1 + loudness * 0.2)
-                Circle().fill(tint.gradient)
-                Image(systemName: model.isRunning ? "stop.fill" : "ear")
-                    .font(.system(size: 46, weight: .medium))
-                    .foregroundStyle(Color(red: 0.05, green: 0.07, blue: 0.08))
-                    .contentTransition(.symbolEffect(.replace))
+                Circle()
+                    .fill(Palette.coral.opacity(mood == .hearing ? 0.22 : 0))
+                    .scaleEffect(1.02 + loudness * 0.3)
+                Mascot(mood: mood, loudness: loudness)
+                    .padding(36)
+                    .frame(width: 212, height: 212)
+                    .glassEffect(.clear.interactive(), in: .circle)
             }
-            .frame(width: 148, height: 148)
+            .frame(width: 212, height: 212)
+            .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.15), value: loudness)
-        .animation(.easeInOut(duration: 0.4), value: model.status.isSpeech)
-        .padding(.vertical, 40)
+        .animation(.easeOut(duration: 0.14), value: loudness)
+        .animation(.spring(duration: 0.5, bounce: 0.4), value: mood)
+        .padding(.top, 20)
+        .padding(.bottom, 18)
         .accessibilityLabel(model.isRunning ? "Остановить перевод" : "Начать перевод")
     }
 
-    private var footer: some View {
-        VStack(spacing: 4) {
-            Text(!model.isRunning ? "Выключено" : model.status.isSpeech ? "Слышу речь" : "Тихо, деньги не тратятся")
-                .font(.headline)
-            HStack(spacing: 14) {
-                Text(String(format: "≈ $%.3f", model.status.cost.dollars))
+    private var status: some View {
+        VStack(spacing: 3) {
+            Text(statusText)
+                .font(.title3.weight(.bold))
+                .contentTransition(.opacity)
+                .animation(.default, value: statusText)
+            Group {
                 if let latency = model.status.latency.last {
-                    Text(String(format: "задержка %.1f с", latency))
+                    Text(String(format: "Задержка %.1f с", latency))
+                } else {
+                    Text(hint)
                 }
             }
             .font(.subheadline)
             .monospacedDigit()
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
         }
-        .padding(.bottom, 16)
+        .frame(minHeight: 50)
+    }
+
+    private var statusText: String {
+        if model.isStarting { return model.source == .phone ? "Разреши захват" : "Просыпаюсь" }
+        switch mood {
+        case .asleep: return "Нажми, чтобы разбудить"
+        case .listening: return "Слушаю"
+        case .hearing: return "Слышу речь"
+        }
+    }
+
+    private var hint: String {
+        switch (model.source, model.isRunning || model.isStarting) {
+        case (.around, false): return "Переведу людей рядом тебе в наушники"
+        case (.around, true): return "Скажу перевод в наушники"
+        case (.phone, false): return "Переведу видео и подкасты в телефоне"
+        case (.phone, true): return "Теперь открой видео"
+        }
+    }
+
+    // MARK: - Источник
+
+    private var sourcePicker: some View {
+        HStack(spacing: 0) {
+            sourceButton(.around, title: "Вокруг", icon: "ear")
+            sourceButton(.phone, title: "Телефон", icon: "play.rectangle")
+        }
+        .padding(5)
+        .glassEffect(.regular, in: .capsule)
+        .disabled(model.isRunning || model.isStarting)
+        .opacity(model.isRunning || model.isStarting ? 0.55 : 1)
+        .padding(.top, 18)
+        .padding(.bottom, 10)
+    }
+
+    private func sourceButton(_ source: SoundSource, title: String, icon: String) -> some View {
+        let selected = model.source == source
+        return Button {
+            withAnimation(.spring(duration: 0.4, bounce: 0.3)) { model.source = source }
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .foregroundStyle(selected ? Palette.ink : .primary)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(LinearGradient(colors: Palette.drop, startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .matchedGeometryEffect(id: "source", in: glass)
+                    }
+                }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-struct SettingsView: View {
-    @ObservedObject var model: TranslatorModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("Ключ Gemini API", text: $model.apiKey)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Link("Получить ключ", destination: URL(string: "https://aistudio.google.com/apikey")!)
-                        Text("Хранится только на этом iPhone.")
-                    }
-                }
-                Section {
-                    Picker("Переводить на", selection: $model.language) {
-                        ForEach(TranslatorModel.languages, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    Picker("Модель", selection: $model.model) {
-                        ForEach(TranslatorModel.models, id: \.self) { Text($0).tag($0) }
-                    }
-                    Stepper(String(format: "Лимит за запуск: $%.2f", model.budget), value: $model.budget, in: 0.25...10, step: 0.25)
-                } footer: {
-                    Text("Если теряются первые слова после паузы, попробуй версию 3.5.")
-                }
-                .disabled(model.isRunning)
-                Section("Этот запуск") {
-                    LabeledContent("Отправлено", value: "\(Int(model.status.cost.sentSeconds)) из \(Int(model.status.cost.listenedSeconds)) с")
-                    LabeledContent("Расход, примерно", value: String(format: "$%.4f", model.status.cost.dollars))
-                    LabeledContent("Средняя задержка", value: model.status.latency.average.map { String(format: "%.1f с", $0) } ?? "нет данных")
-                    LabeledContent("Громкость вокруг", value: "\(Int(model.status.levelDb)) дБ")
-                }
-                Section {
-                    VStack(alignment: .leading) {
-                        Text("Не переводить тише \(Int(model.minLevelDb)) дБ")
-                        Slider(value: $model.minLevelDb, in: -70 ... -25, step: 1)
-                    }
-                    VStack(alignment: .leading) {
-                        Text("Громкость перевода \(Int(model.volume * 100))%")
-                        Slider(value: $model.volume, in: 0.2...2)
-                    }
-                } footer: {
-                    Text("Чем выше порог, тем ближе должен быть человек. Текущая громкость показана выше.")
-                }
-            }
-            .navigationTitle("Настройки")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Готово") { dismiss() } }
-        }
-    }
-}
+#Preview { ContentView() }

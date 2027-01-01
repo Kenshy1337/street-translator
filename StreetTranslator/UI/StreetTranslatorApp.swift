@@ -6,6 +6,7 @@ struct StreetTranslatorApp: App {
     init() {
         #if DEBUG
         if CommandLine.arguments.contains("-demo") { TranslatorModel.shared.showDemo() }
+        if CommandLine.arguments.contains("-phone") { TranslatorModel.shared.source = .phone }
         #endif
     }
 

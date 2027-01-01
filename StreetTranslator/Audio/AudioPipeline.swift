@@ -1,13 +1,22 @@
 import AVFoundation
 
-/// Микрофон iPhone → детектор речи → Gemini → перевод в AirPods с громкостью оригинала.
+/// Откуда берём речь.
+enum SoundSource: String, CaseIterable {
+    case around // люди рядом, через микрофон
+    case phone  // видео и подкасты внутри телефона
+}
+
+/// Микрофон или звук телефона → детектор речи → Gemini → голос перевода.
 final class AudioPipeline {
     struct Settings {
+        var source: SoundSource
         var apiKey: String
         var model: String
         var targetLanguage: String
         var minLevelDb: Float
         var volume: Float
+        /// Приглушать видео, пока работает перевод.
+        var ducksOriginal: Bool
     }
 
     struct Status {
@@ -39,6 +48,9 @@ final class AudioPipeline {
     private let timePitch = AVAudioUnitTimePitch() // ускоряет речь, не меняя высоту голоса
     private let queue = DispatchQueue(label: "audio.pipeline")
     private let client: GeminiClient
+    private let source: SoundSource
+    private let ducksOriginal: Bool
+    private let capture = PhoneAudioCapture()
     private let chunkSize = 1600 // 100 мс при 16 кГц
     private let micFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: GeminiProtocol.inputRate, channels: 1, interleaved: false)!
     private let voiceFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: GeminiProtocol.outputRate, channels: 1, interleaved: false)!
@@ -56,11 +68,41 @@ final class AudioPipeline {
 
     init(settings: Settings) {
         client = GeminiClient(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage)
-        gate.minLevelDb = settings.minLevelDb
+        source = settings.source
+        ducksOriginal = settings.ducksOriginal
+        gate.minLevelDb = Self.threshold(settings.minLevelDb, for: settings.source)
         volume = settings.volume
     }
 
-    func start() throws {
+    @MainActor
+    func start() async throws {
+        let detector = try SpeechDetector(format: micFormat)
+        detector.onConfidence = { [weak self] value in
+            guard let self else { return }
+            self.queue.async { self.confidence = value }
+        }
+        queue.sync { self.detector = detector }
+        connectClient()
+
+        engine.attach(player)
+        engine.attach(timePitch)
+        engine.connect(player, to: timePitch, format: voiceFormat)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: voiceFormat)
+
+        switch source {
+        case .around: try prepareMicrophone()
+        case .phone: try preparePhone()
+        }
+        engine.prepare()
+        try engine.start()
+        player.play()
+        observeSystem()
+        // Движок уже играет тишину: благодаря этому iOS не усыпит нас, когда откроется другое приложение.
+        if source == .phone { try await capture.start() }
+        client.connect()
+    }
+
+    private func prepareMicrophone() throws {
         let session = AVAudioSession.sharedInstance()
         // Только A2DP: звук в AirPods остаётся качественным, а слушает микрофон iPhone.
         // mixWithOthers: музыка из других приложений продолжает играть.
@@ -77,36 +119,39 @@ final class AudioPipeline {
               let converter = AVAudioConverter(from: inputFormat, to: micFormat) else {
             throw PipelineError.noMicrophone
         }
-
-        let detector = try SpeechDetector(format: micFormat)
-        detector.onConfidence = { [weak self] value in
-            guard let self else { return }
-            self.queue.async { self.confidence = value }
-        }
-        queue.sync { self.detector = detector }
-
-        connectClient()
-
-        engine.attach(player)
-        engine.attach(timePitch)
-        engine.connect(player, to: timePitch, format: voiceFormat)
-        engine.connect(timePitch, to: engine.mainMixerNode, format: voiceFormat)
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
             guard let self, let converted = Self.convert(buffer, with: converter, to: self.micFormat) else { return }
             self.queue.async { self.handle(converted) }
         }
-        engine.prepare()
-        try engine.start()
-        player.play()
-        client.connect()
-        observeSystem()
     }
 
+    private func preparePhone() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .default, options: ducksOriginal ? [.duckOthers] : [.mixWithOthers])
+        try session.setActive(true)
+
+        var converter: AVAudioConverter? // живёт на очереди захвата
+        capture.onBuffer = { [weak self] buffer in
+            guard let self else { return }
+            if converter?.inputFormat != buffer.format {
+                converter = AVAudioConverter(from: buffer.format, to: self.micFormat)
+                converter?.downmix = true
+            }
+            guard let converter, let converted = Self.convert(buffer, with: converter, to: self.micFormat) else { return }
+            self.queue.async { self.handle(converted) }
+        }
+        capture.onStopped = { [weak self] in self?.onStopped?("Захват звука остановлен.") }
+    }
+
+    @MainActor
     func stop() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         client.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        switch source {
+        case .around: engine.inputNode.removeTap(onBus: 0)
+        case .phone: capture.stop()
+        }
         player.stop()
         engine.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -114,12 +159,17 @@ final class AudioPipeline {
 
     func update(minLevelDb: Float, volume: Float) {
         queue.async {
-            self.gate.minLevelDb = minLevelDb
+            self.gate.minLevelDb = Self.threshold(minLevelDb, for: self.source)
             self.volume = volume
         }
     }
 
-    // MARK: - Микрофон
+    /// Порог «далёких голосов» имеет смысл только на улице.
+    private static func threshold(_ value: Float, for source: SoundSource) -> Float {
+        source == .around ? value : -75
+    }
+
+    // MARK: - Речь
 
     private func handle(_ buffer: AVAudioPCMBuffer) {
         detector?.analyze(buffer)
@@ -178,7 +228,8 @@ final class AudioPipeline {
         status.latency.audioArrived(at: ProcessInfo.processInfo.systemUptime)
 
         // Громкость вшиваем в сам фрагмент: у разных фраз в очереди она разная.
-        let gain = loudness.gain(at: ProcessInfo.processInfo.systemUptime) * volume
+        let natural = source == .around ? loudness.gain(at: ProcessInfo.processInfo.systemUptime) : 1
+        let gain = natural * volume
         for i in voice.indices { voice[i] = max(-1, min(1, voice[i] * gain)) }
         for i in voice.indices { channel[i] = voice[i] }
         buffer.frameLength = AVAudioFrameCount(voice.count)
@@ -203,10 +254,16 @@ final class AudioPipeline {
             self?.onStopped?("Звук забрало другое приложение или звонок.")
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
-            if !Self.hasHeadphones(AVAudioSession.sharedInstance()) { self?.onStopped?("Наушники отключились.") }
+            guard let self, self.source == .around else { return }
+            if !Self.hasHeadphones(AVAudioSession.sharedInstance()) { self.onStopped?("Наушники отключились.") }
         })
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
             guard let self, !self.engine.isRunning else { return }
+            // Подключили или сняли наушники посреди видео: просто играем дальше.
+            if self.source == .phone, (try? self.engine.start()) != nil {
+                self.player.play()
+                return
+            }
             self.onStopped?("Сменилось аудиоустройство. Нажми «Старт» ещё раз.")
         })
     }
