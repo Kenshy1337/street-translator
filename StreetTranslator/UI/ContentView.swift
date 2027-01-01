@@ -23,7 +23,7 @@ struct ContentView: View {
                 transcript
                 mascotButton
                 status
-                sourcePicker
+                bottomBar
             }
             .padding(.horizontal, 20)
         }
@@ -108,7 +108,7 @@ struct ContentView: View {
                     .fill(Palette.coral.opacity(mood == .hearing ? 0.22 : 0))
                     .scaleEffect(1.02 + loudness * 0.3)
                 Mascot(mood: mood, loudness: loudness)
-                    .padding(36)
+                    .padding(27)
                     .frame(width: 212, height: 212)
                     .glassEffect(.clear.interactive(), in: .circle)
             }
@@ -164,6 +164,28 @@ struct ContentView: View {
 
     // MARK: - Источник
 
+    private var bottomBar: some View {
+        ZStack {
+            if model.isRunning || model.isStarting {
+                Button { model.stop() } label: {
+                    Label(model.isStarting ? "Отмена" : "Остановить", systemImage: model.isStarting ? "xmark" : "stop.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 28)
+                        .frame(height: 56)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            } else {
+                sourcePicker.transition(.scale(scale: 0.92).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.4, bounce: 0.3), value: model.isRunning || model.isStarting)
+        .padding(.top, 18)
+        .padding(.bottom, 10)
+    }
+
     private var sourcePicker: some View {
         HStack(spacing: 0) {
             sourceButton(.around, title: "Вокруг", icon: "ear")
@@ -171,10 +193,6 @@ struct ContentView: View {
         }
         .padding(5)
         .glassEffect(.regular, in: .capsule)
-        .disabled(model.isRunning || model.isStarting)
-        .opacity(model.isRunning || model.isStarting ? 0.55 : 1)
-        .padding(.top, 18)
-        .padding(.bottom, 10)
     }
 
     private func sourceButton(_ source: SoundSource, title: String, icon: String) -> some View {

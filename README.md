@@ -1,13 +1,16 @@
 # street-translator
 
-Живой переводчик уличной речи для iPhone и AirPods: слушает людей вокруг и говорит перевод в наушники примерно с той же громкостью, с какой звучал оригинал.
+Живой голосовой переводчик для iPhone на iOS 27+. Два режима:
+
+- **Вокруг**: слушает людей рядом и говорит перевод в AirPods примерно с той же громкостью, с какой звучал оригинал.
+- **Телефон**: переводит звук других приложений, например ролик на YouTube. iOS каждый раз спрашивает разрешение на захват экрана, сама картинка не используется и не сохраняется. Защищённое видео может не отдать звук.
 
 ## Установка на iPhone без компьютера (iOS 27+)
 
 1. Поставь SideInstaller с официального сайта [sideinstaller.net](https://sideinstaller.net). Копии с других сайтов могут украсть Apple ID.
 2. Скачай `StreetTranslator.ipa` из [последнего релиза](https://github.com/Kenshy1337/street-translator/releases/latest) и установи его через SideInstaller.
 
-Сборку делает GitHub: **Actions → Build → Run workflow**.
+Сборку делает GitHub: **Actions → Build → Run workflow**, с галочкой IPA попадёт в релиз.
 
 ## Веб-версия
 
@@ -17,13 +20,13 @@
 
 ## Сборка на Mac
 
-Нужны Mac с Xcode 16 или новее, iPhone с iOS 17+, наушники и [ключ Gemini API](https://aistudio.google.com/apikey).
+Нужны Mac с Xcode 27, iPhone с iOS 27, наушники и [ключ Gemini API](https://aistudio.google.com/apikey).
 
 1. `git clone https://github.com/Kenshy1337/street-translator && open street-translator/StreetTranslator.xcodeproj`
 2. Target **StreetTranslator → Signing & Capabilities → Team**: выбери свой Apple ID. Если Xcode ругается на Bundle Identifier, поменяй его на любой свой.
 3. Подключи iPhone и нажми Run. С бесплатным Apple ID приложение работает 7 дней, потом его нужно установить заново.
 4. В приложении открой настройки и впиши ключ. Он хранится в связке ключей iPhone и в репозиторий не попадает.
-5. Включи на AirPods режим прозрачности, надень их и нажми «Старт».
+5. Включи на AirPods режим прозрачности, надень их и нажми на капельку.
 
 Телефон держи в руке или в нагрудном кармане: слушает его микрофон, а не микрофон AirPods.
 
@@ -43,8 +46,6 @@
 | `StreetTranslator/Core` | Логика без привязки к iOS, покрыта тестами (`swift test`) |
 | `StreetTranslator/Audio` | Микрофон, детектор речи, соединение с Gemini, воспроизведение |
 | `StreetTranslator/UI` | Экраны, настройки, хранение ключа |
-
-Проверка сборки: GitHub → Actions → Build → Run workflow.
 
 ## Дальше
 
