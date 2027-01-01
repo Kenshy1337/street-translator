@@ -57,6 +57,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(meter.dollars, 0.0368, accuracy: 0.0001)
     }
 
+    func testPacerSpeedsUpOnlyWithBacklog() {
+        XCTAssertEqual(PlaybackPacer.rate(backlog: 0.3), 1)
+        XCTAssertGreaterThan(PlaybackPacer.rate(backlog: 1.5), 1)
+        XCTAssertEqual(PlaybackPacer.rate(backlog: 30), PlaybackPacer.maxRate)
+    }
+
+    func testLatency() {
+        var meter = LatencyMeter()
+        meter.speechStarted(at: 10)
+        meter.audioArrived(at: 12)
+        meter.audioArrived(at: 12.5)
+        XCTAssertEqual(meter.last, 2)
+        meter.speechStarted(at: 13) // прошлый перевод ещё звучит
+        meter.audioArrived(at: 13.1)
+        XCTAssertEqual(meter.last, 2)
+        meter.speechStarted(at: 20)
+        meter.audioArrived(at: 24)
+        XCTAssertEqual(meter.average ?? 0, 3, accuracy: 0.001)
+    }
+
     func testPCMRoundTrip() {
         let source: [Float] = [0, 0.5, -0.5, 1, -1]
         for (a, b) in zip(source, PCM.decodeInt16(PCM.encodeInt16(source))) { XCTAssertEqual(a, b, accuracy: 0.001) }

@@ -14,6 +14,7 @@ final class AudioPipeline {
         var levelDb: Float = PCM.silenceDb
         var isSpeech = false
         var cost = CostMeter()
+        var latency = LatencyMeter()
     }
 
     enum PipelineError: LocalizedError {
@@ -35,6 +36,7 @@ final class AudioPipeline {
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let timePitch = AVAudioUnitTimePitch() // ускоряет речь, не меняя высоту голоса
     private let queue = DispatchQueue(label: "audio.pipeline")
     private let client: GeminiClient
     private let chunkSize = 1600 // 100 мс при 16 кГц
@@ -49,6 +51,7 @@ final class AudioPipeline {
     private var samples: [Float] = []
     private var confidence = 0.0
     private var volume: Float
+    private var backlog: TimeInterval = 0
     private var observers: [NSObjectProtocol] = []
 
     init(settings: Settings) {
@@ -60,8 +63,9 @@ final class AudioPipeline {
     func start() throws {
         let session = AVAudioSession.sharedInstance()
         // Только A2DP: звук в AirPods остаётся качественным, а слушает микрофон iPhone.
+        // mixWithOthers: музыка из других приложений продолжает играть.
         // Режим measurement отключает автоусиление, иначе тихие и громкие голоса сравнялись бы.
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothA2DP])
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothA2DP, .mixWithOthers])
         try session.setActive(true)
         if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
             try session.setPreferredInput(builtIn)
@@ -84,7 +88,9 @@ final class AudioPipeline {
         connectClient()
 
         engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: voiceFormat)
+        engine.attach(timePitch)
+        engine.connect(player, to: timePitch, format: voiceFormat)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: voiceFormat)
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
             guard let self, let converted = Self.convert(buffer, with: converter, to: self.micFormat) else { return }
             self.queue.async { self.handle(converted) }
@@ -129,10 +135,12 @@ final class AudioPipeline {
 
     private func handle(chunk: [Float]) {
         let level = PCM.levelDb(chunk)
+        let wasOpen = gate.isOpen
         let toSend = gate.process(PCM.encodeInt16(chunk), confidence: confidence, levelDb: level)
         if gate.isOpen, confidence >= gate.keepConfidence {
             loudness.add(levelDb: level, at: ProcessInfo.processInfo.systemUptime)
         }
+        if !wasOpen, gate.isOpen { status.latency.speechStarted(at: ProcessInfo.processInfo.systemUptime) }
         if !toSend.isEmpty { client.send(toSend) }
 
         status.cost.listened(0.1)
@@ -165,14 +173,24 @@ final class AudioPipeline {
         guard !voice.isEmpty, engine.isRunning,
               let buffer = AVAudioPCMBuffer(pcmFormat: voiceFormat, frameCapacity: AVAudioFrameCount(voice.count)),
               let channel = buffer.floatChannelData?[0] else { return }
-        status.cost.received(Double(voice.count) / GeminiProtocol.outputRate)
+        let duration = Double(voice.count) / GeminiProtocol.outputRate
+        status.cost.received(duration)
+        status.latency.audioArrived(at: ProcessInfo.processInfo.systemUptime)
 
         // Громкость вшиваем в сам фрагмент: у разных фраз в очереди она разная.
         let gain = loudness.gain(at: ProcessInfo.processInfo.systemUptime) * volume
         for i in voice.indices { voice[i] = max(-1, min(1, voice[i] * gain)) }
         for i in voice.indices { channel[i] = voice[i] }
         buffer.frameLength = AVAudioFrameCount(voice.count)
-        player.scheduleBuffer(buffer, completionHandler: nil)
+        backlog += duration
+        timePitch.rate = PlaybackPacer.rate(backlog: backlog)
+        player.scheduleBuffer(buffer) { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                self.backlog = max(0, self.backlog - duration)
+                self.timePitch.rate = PlaybackPacer.rate(backlog: self.backlog)
+            }
+        }
     }
 
     // MARK: - Система

@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 final class TranslatorModel: ObservableObject {
+    static let shared = TranslatorModel()
     static let models = ["gemini-4-live-translate", "gemini-3.5-live-translate-preview"]
     static let languages = [("ru", "Русский"), ("en", "English"), ("de", "Deutsch")]
 
@@ -11,6 +12,7 @@ final class TranslatorModel: ObservableObject {
     @Published var original = ""
     @Published var translation = ""
     @Published var message: String?
+    @Published var needsKey = false
 
     @Published var apiKey = Keychain.load() { didSet { Keychain.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines)) } }
     @AppStorage("model") var model = TranslatorModel.models[0]
@@ -25,7 +27,7 @@ final class TranslatorModel: ObservableObject {
         if isRunning { stop(); return }
         message = nil
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { message = "Впиши ключ Gemini API в настройках."; return }
+        guard !key.isEmpty else { needsKey = true; return }
         guard await AVAudioApplication.requestRecordPermission() else {
             message = "Нет доступа к микрофону. Включи его в настройках iPhone."
             return
@@ -78,6 +80,22 @@ final class TranslatorModel: ObservableObject {
             stop(reason: error.localizedDescription)
         }
     }
+
+    #if DEBUG
+    /// Данные для скриншота в симуляторе: там нет ни наушников, ни улицы.
+    func showDemo() {
+        isRunning = true
+        status.isSpeech = true
+        status.levelDb = -32
+        status.cost.listened(140)
+        status.cost.sent(38)
+        status.cost.received(31)
+        status.latency.speechStarted(at: 0)
+        status.latency.audioArrived(at: 1.9)
+        original = "გამარჯობა, რა ღირს ეს პური?"
+        translation = "Здравствуйте, сколько стоит этот хлеб?"
+    }
+    #endif
 
     private func pushLevels() {
         pipeline?.update(minLevelDb: Float(minLevelDb), volume: Float(volume))
