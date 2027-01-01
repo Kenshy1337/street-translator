@@ -16,7 +16,7 @@ struct StreetTranslatorApp: App {
 
 /// Для кнопки «Действие», Siri, экрана блокировки и приложения «Команды».
 struct ToggleTranslatorIntent: AppIntent {
-    static let title: LocalizedStringResource = "Включить или выключить переводчик"
+    static let title: LocalizedStringResource = "Включить или выключить Shprah"
     // iOS разрешает включать микрофон, только когда приложение на экране.
     static let openAppWhenRun = true
 
@@ -32,7 +32,7 @@ struct TranslatorShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: ToggleTranslatorIntent(),
             phrases: ["Включи \(.applicationName)", "Выключи \(.applicationName)"],
-            shortTitle: "Переводчик",
+            shortTitle: "Shprah",
             systemImageName: "ear"
         )
     }
