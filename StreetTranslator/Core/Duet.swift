@@ -19,6 +19,7 @@ struct Duet {
 
     private struct Session {
         var isReady = false
+        var isLost = false
         var position: TimeInterval = 0   // сколько звука пришло
         var audio: [Float] = []
         var audioStart: TimeInterval = 0
@@ -56,6 +57,8 @@ struct Duet {
         if onAir == speaker {
             playhead = position
             handover = nil
+        } else if self[onAir].isLost {
+            take(speaker, from: position, word: nil)
         }
         return output
     }
@@ -63,6 +66,7 @@ struct Duet {
     /// Сеанса больше нет: дальше говорит другой.
     mutating func lost(_ speaker: Speaker) -> Output {
         self[speaker].isReady = false
+        self[speaker].isLost = true
         guard onAir == speaker, self[speaker.other].isReady else { return Output() }
         let output = emit(upTo: self[speaker].position, words: self[speaker].words.count)
         take(speaker.other, from: max(playhead, self[speaker.other].audioStart), word: nil)
@@ -70,7 +74,7 @@ struct Duet {
     }
 
     mutating func turn(_ turn: SpeakerTracker.Turn) -> Output {
-        if !hasSpoken {
+        if !hasSpoken, !self[turn.speaker].isLost {
             onAir = turn.speaker
             playhead = self[onAir].audioStart
             turnStart = turn.start

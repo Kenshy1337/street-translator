@@ -190,7 +190,7 @@ final class AudioPipeline {
     private func add(_ source: SoundSource) throws {
         let clients = GeminiClient.clients(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage, voice: settings.voice)
         let voice = settings.fastVoice ? SystemVoice(language: settings.targetLanguage) : nil
-        let channel = try TranslationLine(source: source, clients: clients, queue: queue, systemVoice: voice, log: log)
+        let channel = try TranslationLine(source: source, clients: clients, targetLanguage: settings.targetLanguage, queue: queue, systemVoice: voice, log: log)
         channel.onUpdate = { [weak self] in self?.publish() }
         channel.onTiming = { [weak self] in
             self?.status.latency = $0

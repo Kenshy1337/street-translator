@@ -10,7 +10,6 @@ final class VoiceOutput {
     /// Сколько ещё звучать речи, без тишины после неё.
     var speaking: TimeInterval { jitter.heldUntil != nil ? jitter.target : max(0, speaksUntil - ProcessInfo.processInfo.systemUptime) }
     var gain: () -> Float = { 1 }
-    var isHurrying = false
     var onPlayed: (([Float]) -> Void)?
 
     private let queue: DispatchQueue
@@ -58,7 +57,7 @@ final class VoiceOutput {
         let lead = isIdle ? Double(samples.count - trimmed.count) / GeminiProtocol.outputRate : 0
         // Кусок по 250 мс — обычный ход, больше — накопилось, пока говорил другой.
         let incoming = max(0, Double(trimmed.count) / GeminiProtocol.outputRate - 0.3)
-        let fitted = compressor.process(trimmed, rate: PlaybackPacer.rate(backlog: backlog + incoming, isHurrying: isHurrying))
+        let fitted = compressor.process(trimmed, rate: PlaybackPacer.rate(backlog: backlog + incoming))
         let wasHolding = jitter.heldUntil != nil
         schedule(jitter.push(fitted, playsUntil: playsUntil, endsLoud: endsLoud, lead: min(lead, 0.3), at: now), startsPhrase: !isPlaying)
         underruns = jitter.underruns

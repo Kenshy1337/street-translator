@@ -4,28 +4,29 @@ import Foundation
 enum VoiceChoice: Equatable {
     /// Подражает говорящему.
     case natural
-    /// Женщины и мужчины отдельно: голос и род совпадают, но Gemini слышит разговор по частям и ошибается чаще.
-    case split
+    /// Женщины женским голосом и в женском роде, мужчины мужским. Два сеанса на каждый источник.
+    case duet
     /// Один голос на всех.
     case single(String)
 
     init(name: String) {
-        self = name.isEmpty ? .natural : name == "split" ? .split : .single(name)
+        // "split" — название этой же настройки в версии 0.7.
+        self = name.isEmpty || name == "split" ? .duet : name == "natural" ? .natural : .single(name)
     }
 }
 
 extension GeminiClient {
     /// Сеансы для одной линии перевода: один или два, сначала женский.
-    static func clients(apiKey: String, model: String, targetLanguage: String, voice: VoiceChoice,
-                        instruction: (Speaker) -> String? = { $0.instruction }) -> [GeminiClient] {
-        guard voice == .split else {
+    static func clients(apiKey: String, model: String, targetLanguage: String, voice: VoiceChoice) -> [GeminiClient] {
+        // Версия 3.5 не умеет выбирать голос: оба сеанса звучали бы одинаково.
+        guard voice == .duet, model.hasPrefix("gemini-4") else {
             var name: String?
             if case .single(let chosen) = voice { name = chosen }
             return [GeminiClient(apiKey: apiKey, model: model, targetLanguage: targetLanguage, voice: name)]
         }
         return Speaker.allCases.map {
             GeminiClient(apiKey: apiKey, model: model, targetLanguage: targetLanguage,
-                         instruction: instruction($0))
+                         voice: $0.voice, instruction: $0.instruction)
         }
     }
 }
@@ -37,6 +38,8 @@ final class GeminiClient {
     var onSent: ((Int) -> Void)?
     var onFatal: ((String) -> Void)?
     var onLog: ((String) -> Void)?
+    /// Сеанс готов и слышит звук начиная с этого кусочка.
+    var onStart: ((Int) -> Void)?
 
     private let apiKey: String
     private let model: String
@@ -51,7 +54,10 @@ final class GeminiClient {
     private var isStopped = false
     private var failures = 0
     private var pending: [Data] = []
-    private var spokenLanguage: String?
+    /// Последние три секунды: повторим их, если сеанс придётся начать заново.
+    private var recent: [Data] = []
+    /// Сколько кусочков всего просили отправить.
+    private var total = 0
     private let maxPending = 100 // 10 секунд
 
     init(apiKey: String, model: String, targetLanguage: String, voice: String? = nil, instruction: String? = nil,
@@ -64,9 +70,18 @@ final class GeminiClient {
         self.endpoint = endpoint
     }
 
-    /// Новый сеанс не слышал начала разговора и первую фразу может принять за другой язык. Подсказываем.
-    func expect(language code: String) {
-        queue.async { self.spokenLanguage = Locale(identifier: "en").localizedString(forLanguageCode: code) }
+    /// Начинает сеанс заново и повторяет последние секунды.
+    func restart() {
+        queue.async {
+            guard !self.isStopped, self.isReady else { return }
+            self.onLog?("начинаю сеанс заново")
+            self.task?.cancel(with: .normalClosure, reason: nil)
+            self.task = nil
+            self.isReady = false
+            self.pending = self.recent + self.pending
+            self.recent = []
+            self.openIfNeeded()
+        }
     }
 
     func connect() { queue.async { self.openIfNeeded() } }
@@ -75,6 +90,7 @@ final class GeminiClient {
         queue.async {
             guard !self.isStopped else { return }
             self.pending.append(contentsOf: chunks)
+            self.total += chunks.count
             if self.pending.count > self.maxPending {
                 self.pending.removeFirst(self.pending.count - self.maxPending)
             }
@@ -104,9 +120,8 @@ final class GeminiClient {
         task = socket
         socket.resume()
         receive(on: socket)
-        let hint = instruction.map { text in spokenLanguage.map { text + " The conversation is mostly in \($0)." } ?? text }
         do {
-            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice, instruction: hint)
+            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice, instruction: instruction)
             onLog?("подключаюсь: \(model), голос \(voice ?? "как у говорящего")")
             socket.send(.string(setup)) { [weak self] error in
                 if let error { self?.fail(socket, error) }
@@ -120,6 +135,7 @@ final class GeminiClient {
         guard isReady, let socket = task, !pending.isEmpty else { return }
         let chunks = pending
         pending.removeAll()
+        recent = Array((recent + chunks).suffix(30))
         for chunk in chunks {
             guard let message = try? GeminiProtocol.audio(chunk) else { continue }
             socket.send(.string(message)) { [weak self] error in
@@ -146,6 +162,7 @@ final class GeminiClient {
                         if event == .ready {
                             self.isReady = true
                             self.failures = 0
+                            self.onStart?(self.total - self.pending.count)
                             self.flush()
                         }
                         self.onEvent?(event)

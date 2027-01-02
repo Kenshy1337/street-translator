@@ -3,38 +3,11 @@ import AVFoundation
 /// Одна линия перевода: речь из одного источника → сеансы Gemini → голоса.
 /// Линии независимы, поэтому видео не заглушает человека, который к тебе обратился.
 ///
-/// Сеанс один или два. Два — отдельно для женщин и мужчин: Gemini подражает тому, кого услышал
-/// первым, и не меняет голос, а ещё не знает, в каком роде переводить «я».
+/// Сеанс один или два. Два — чтобы женщины звучали женским голосом, а мужчины мужским: см. `Duet`.
 final class TranslationLine {
     static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: GeminiProtocol.inputRate, channels: 1, interleaved: false)!
     static let voiceFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: GeminiProtocol.outputRate, channels: 1, interleaved: false)!
     private static let chunkSize = 1600 // 100 мс при 16 кГц
-
-    /// Сеанс Gemini и всё, что он сказал.
-    private final class Voice {
-        let client: GeminiClient
-        let output: VoiceOutput
-        let track: SessionLog.Track
-        var lastVoice: TimeInterval = -.infinity
-        /// Сколько предложений услышано и сколько переведено: так видно, что реплика договорена.
-        var originalSentences = 0
-        var translatedSentences = 0
-        var endsSentence = false
-        var isDead = false
-        /// Сколько тихих кусочков послали после того, как заговорил другой. nil — досылать нечего.
-        var tail: Int?
-        // Ждёт, пока договорит другой голос.
-        var waiting: [[Float]] = []
-        var waitingText = ""
-
-        init(client: GeminiClient, output: VoiceOutput, track: SessionLog.Track) {
-            self.client = client
-            self.output = output
-            self.track = track
-        }
-
-        func isTranslating(at now: TimeInterval) -> Bool { output.speaking > 0.1 || now - lastVoice < 1.5 }
-    }
 
     let source: SoundSource
     var onUpdate: (() -> Void)?
@@ -54,13 +27,23 @@ final class TranslationLine {
     }
 
     private let queue: DispatchQueue
-    private let voices: [Voice]
+    private let clients: [GeminiClient]
+    private let output: VoiceOutput
     private let detector: SpeechDetecting
     /// Голос iPhone вместо голоса Gemini: звучит сразу, как пришёл текст.
     private let systemVoice: SystemVoice?
     private let log: SessionLog?
     private var gate = SpeechGate()
-    private var router = SpeakerRouter()
+    /// Только когда сеансов два.
+    private var duet: Duet?
+    private var tracker = SpeakerTracker()
+    private var guards: [LanguageGuard]
+    private var dead: Set<Int> = []
+    private var lastVoice: TimeInterval = -.infinity
+    private var sentChunks = 0
+    /// Заговорил другой: следующую фразу оригинала покажем с новой строки.
+    private var breaksOriginal = false
+    private var originalEnds = true
     private var loudness = LoudnessTracker()
     private var latency = LatencyMeter()
     private var delivery = DeliveryMeter()
@@ -70,13 +53,9 @@ final class TranslationLine {
     private var language = ""
     private var samples: [Float] = []
     private var confidence = 0.0
-    private var listening = 0      // чей сеанс сейчас получает речь
-    private var turns = TurnQueue() // чья очередь звучать
-    private var originalFrom: Int?
-    private var translationFrom: Int?
 
     /// Один клиент — один голос на всех. Два — первый для женщин, второй для мужчин.
-    init(source: SoundSource, clients: [GeminiClient], queue: DispatchQueue,
+    init(source: SoundSource, clients: [GeminiClient], targetLanguage: String = "ru", queue: DispatchQueue,
          detector: SpeechDetecting? = nil, systemVoice: SystemVoice? = nil, log: SessionLog? = nil) throws {
         precondition(clients.count == 1 || clients.count == 2)
         self.source = source
@@ -84,42 +63,46 @@ final class TranslationLine {
         self.detector = try detector ?? SpeechDetector(format: Self.format)
         self.systemVoice = systemVoice
         self.log = log
-        voices = clients.enumerated().map { index, client in
-            Voice(client: client, output: VoiceOutput(queue: queue),
-                  track: clients.count == 1 ? .gemini : index == 0 ? .geminiWoman : .geminiMan)
-        }
+        self.clients = clients
+        output = VoiceOutput(queue: queue)
+        duet = clients.count == 2 ? Duet() : nil
+        guards = clients.map { _ in LanguageGuard(target: targetLanguage) }
 
         self.detector.onConfidence = { [weak self] value in
             guard let self else { return }
             self.queue.async { self.confidence = value }
         }
-        for (index, voice) in voices.enumerated() { listen(to: voice, index) }
+        for (index, client) in clients.enumerated() { listen(to: client, index) }
         systemVoice?.onSamples = { [weak self] samples in
             guard let self else { return }
-            self.queue.async { self.play(samples, self.voices[0]) }
+            self.queue.async { self.play(samples) }
         }
-    }
-
-    private func listen(to voice: Voice, _ index: Int) {
-        voice.output.gain = { [weak self] in
+        output.gain = { [weak self] in
             guard let self else { return 1 }
             // Людей рядом переводим так же громко, как они говорят; видео — чуть громче оригинала.
             return (self.source == .around ? self.loudness.gain(at: ProcessInfo.processInfo.systemUptime) : 1.2) * self.volume
         }
-        voice.output.onPlayed = { [weak self] in
+        output.onPlayed = { [weak self] in
             guard let self else { return }
             self.log?.audio(self.source, .played, $0)
         }
-        voice.client.onSent = { [weak self] bytes in
+    }
+
+    private func listen(to client: GeminiClient, _ index: Int) {
+        client.onSent = { [weak self] bytes in
             guard let self else { return }
             self.queue.async { self.cost.sent(Double(bytes / 2) / GeminiProtocol.inputRate) }
         }
-        voice.client.onLog = { [weak self] in self?.note($0, index) }
-        voice.client.onFatal = { [weak self] reason in
+        client.onLog = { [weak self] in self?.note($0, index) }
+        client.onStart = { [weak self] chunk in
+            guard let self, let speaker = Speaker(rawValue: index) else { return }
+            self.queue.async { if let output = self.duet?.started(speaker, at: Double(chunk) * 0.1) { self.take(output) } }
+        }
+        client.onFatal = { [weak self] reason in
             guard let self else { return }
             self.queue.async { self.lost(index, reason) }
         }
-        voice.client.onEvent = { [weak self] event in
+        client.onEvent = { [weak self] event in
             guard let self else { return }
             self.queue.async { self.handle(event, index) }
         }
@@ -128,19 +111,18 @@ final class TranslationLine {
     /// Подключает линию к движку.
     func attach(to engine: AVAudioEngine) {
         note("движок собран")
-        voices.forEach { $0.output.attach(to: engine) }
+        output.attach(to: engine)
     }
 
     /// После запуска движка.
-    func resume() { voices.forEach { $0.output.resume() } }
+    func resume() { output.resume() }
 
-    /// Второй сеанс откроется сам, когда заговорит человек другого пола: сеансов на ключ немного.
-    func connect() { voices[0].client.connect() }
+    func connect() { clients.forEach { $0.connect() } }
 
     func stop() {
-        voices.forEach { $0.client.stop() }
+        clients.forEach { $0.stop() }
         systemVoice?.stop()
-        voices.forEach { $0.output.stop() }
+        output.stop()
     }
 
     // MARK: - Речь
@@ -167,7 +149,7 @@ final class TranslationLine {
         let wasOpen = gate.isOpen
         levelDb = PCM.levelDb(chunk)
         let toSend = gate.process(PCM.encodeInt16(chunk), confidence: confidence, levelDb: levelDb,
-                                  isTranslating: voices[listening].isTranslating(at: now))
+                                  isTranslating: output.speaking > 0.1 || now - lastVoice < 1.5)
         if gate.isOpen, confidence >= gate.keepConfidence { loudness.add(levelDb: levelDb, at: now) }
         if !wasOpen, gate.isOpen { latency.speechStarted(at: now) }
         if let log {
@@ -176,109 +158,85 @@ final class TranslationLine {
             if wasOpen != gate.isOpen { note(gate.isOpen ? "речь началась" : "речь закончилась") }
             if chunkCount % 10 == 0 { note(String(format: "вход %.0f дБ, похоже на речь %.0f%%", levelDb, confidence * 100)) }
         }
-        send(toSend, wasOpen: wasOpen, at: now)
-        sendTails(at: now)
-        passFloor(at: now)
+        send(toSend)
         cost.listened(0.1)
         onUpdate?()
     }
 
-    private func send(_ chunks: [Data], wasOpen: Bool, at now: TimeInterval) {
-        guard voices.count == 2 else {
-            if !chunks.isEmpty { voices[0].client.send(chunks) }
-            return
-        }
-        if gate.isOpen {
-            router.route(chunks).forEach { send($0.chunks, to: $0.speaker.rawValue, at: now) }
-        } else {
-            if wasOpen {
-                router.finish().forEach { send($0.chunks, to: $0.speaker.rawValue, at: now) }
-                turns.ended(at: now)
+    private func send(_ chunks: [Data]) {
+        guard !chunks.isEmpty else { return }
+        for chunk in chunks where duet != nil {
+            if let turn = tracker.process(PCM.decodeInt16(chunk), at: Double(sentChunks) * 0.1) {
+                note("говорит \(turn.speaker.label)")
+                breaksOriginal = true
+                if let output = duet?.turn(turn) { take(output) }
             }
-            if !chunks.isEmpty { voices[listening].client.send(chunks) }
+            sentChunks += 1
         }
+        clients.forEach { $0.send(chunks) }
     }
 
     /// Google не дал второй сеанс (на бесплатном ключе их мало): дальше переводим всё одним.
     private func lost(_ index: Int, _ reason: String) {
-        voices[index].isDead = true
+        dead.insert(index)
         note("сеанс недоступен: \(reason)", index)
-        if voices.allSatisfy(\.isDead) { onFatal?(reason) }
-    }
-
-    private func send(_ chunks: [Data], to speaker: Int, at now: TimeInterval) {
-        let index = voices[speaker].isDead ? 1 - speaker : speaker
-        turns.began(index, at: now)
-        if index != listening {
-            voices[index].originalSentences = 0
-            voices[listening].tail = 0
-            listening = index
-            note("говорит \(index == 0 ? "женщина" : "мужчина")")
-        }
-        voices[index].tail = nil
-        voices[index].client.send(chunks)
-    }
-
-    /// Заговорил другой человек, а прошлый перевод ещё не дозвучал: Gemini нужен звук, чтобы его закончить.
-    private func sendTails(at now: TimeInterval) {
-        for (index, voice) in voices.enumerated() where index != listening {
-            guard let sent = voice.tail else { continue }
-            if (sent >= gate.minTailChunks && !voice.isTranslating(at: now)) || sent >= gate.maxTailChunks {
-                voice.tail = nil
-            } else {
-                voice.tail = sent + 1
-                // Быстрее реального времени нельзя: Gemini сбивается и теряет слова.
-                voice.client.send([SpeechGate.hush(bytes: Self.chunkSize * 2)])
-            }
-        }
+        if dead.count == clients.count { onFatal?(reason) }
+        if let speaker = Speaker(rawValue: index), let output = duet?.lost(speaker) { take(output) }
     }
 
     // MARK: - Перевод
 
     private func handle(_ event: GeminiProtocol.ServerEvent, _ index: Int) {
+        let speaker = Speaker(rawValue: index) ?? .woman
         switch event {
         case .ready: note("Gemini готов", index)
         case .language(let code):
             guard code != language else { return }
             language = code
-            voices.forEach { $0.client.expect(language: code) }
             note("язык речи: \(code)", index)
         case .original(let text):
             note("ОРИГИНАЛ: \(text)", index)
-            voices[index].originalSentences += Self.sentences(in: text)
-            onOriginal?(Self.join(text, from: index, after: &originalFrom))
+            duet?.original(text, speaker)
+            // Слышат оба одно и то же, показываем одного.
+            if index == (dead.contains(0) ? 1 : 0) { showOriginal(text) }
         case .translation(let text):
             note("ПЕРЕВОД: \(text)", index)
-            handle(text: text, index)
+            lastVoice = ProcessInfo.processInfo.systemUptime
+            if guards[index].isWrong(after: text) {
+                note("перевод не на том языке", index)
+                clients[index].restart()
+            }
+            if let output = duet?.translation(text, speaker) { take(output) } else { show(text) }
         case .audio(let pcm): handle(audio: pcm, index)
         }
     }
 
-    /// Реплика другого человека начинается с новой строки.
-    private static func join(_ text: String, from index: Int, after last: inout Int?) -> String {
-        defer { last = index }
-        return last == nil || last == index ? text : "\n" + text.drop { $0 == " " }
+    private func showOriginal(_ text: String) {
+        var text = text
+        if breaksOriginal {
+            // Новая строка — с начала фразы, а не посреди неё.
+            if originalEnds {
+                text = "\n" + text.drop { $0 == " " }
+                breaksOriginal = false
+            } else if let stop = text.firstIndex(where: { ".!?…。！？।".contains($0) }), text.index(after: stop) < text.endIndex {
+                let next = text.index(after: stop)
+                text = text[..<next] + "\n" + text[next...].drop { $0 == " " }
+                breaksOriginal = false
+            }
+        }
+        originalEnds = text.last.map { ".!?…。！？।".contains($0) } ?? originalEnds
+        onOriginal?(text)
     }
 
-    private func handle(text: String, _ index: Int) {
-        let now = ProcessInfo.processInfo.systemUptime
-        delivery.textArrived(at: now)
-        let voice = voices[index]
-        voice.lastVoice = now
-        voice.translatedSentences += Self.sentences(in: text)
-        voice.endsSentence = text.last.map(Self.stops.contains) ?? false
-        guard isOnFloor(index) else { return voice.waitingText += text }
-        show(text, index)
+    private func take(_ output: Duet.Output) {
+        show(output.text)
+        if !output.samples.isEmpty, systemVoice == nil { play(output.samples) }
     }
 
-    private static let stops = Set(".!?…。！？")
-    private static func sentences(in text: String) -> Int {
-        zip(text, text.dropFirst() + " ").filter { stops.contains($0) && !stops.contains($1) }.count
-    }
-
-    private func show(_ text: String, _ index: Int) {
+    private func show(_ text: String) {
         guard !text.isEmpty else { return }
-        onTranslation?(Self.join(text, from: index, after: &translationFrom))
+        delivery.textArrived(at: ProcessInfo.processInfo.systemUptime)
+        onTranslation?(text)
         guard let systemVoice else { return }
         cutter.add(text).forEach(systemVoice.speak)
         // Фраза кончилась без точки: произносим остаток, не дожидаясь следующей.
@@ -292,58 +250,33 @@ final class TranslationLine {
 
     private func handle(audio pcm: Data, _ index: Int) {
         let now = ProcessInfo.processInfo.systemUptime
-        let samples = PCM.decodeInt16(pcm), voice = voices[index]
+        let samples = PCM.decodeInt16(pcm), speaker = Speaker(rawValue: index) ?? .woman
         cost.received(Double(samples.count) / GeminiProtocol.outputRate)
         // Gemini продолжает говорить, даже если мы слушаем голос iPhone.
         let level = PCM.levelDb(samples)
-        if level > -50 { voice.lastVoice = now }
+        if level > -50 { lastVoice = now }
         if let log {
-            log.audio(source, voice.track, samples)
-            if level > -50 { note(String(format: "звук Gemini %d мс, %.0f дБ, в очереди %.2f с", samples.count / 24, level, voice.output.remaining), index) }
+            log.audio(source, duet == nil ? .gemini : speaker == .woman ? .geminiWoman : .geminiMan, samples)
+            if level > -50 { note(String(format: "звук Gemini %d мс, %.0f дБ, в очереди %.2f с", samples.count / 24, level, output.remaining), index) }
         }
-        guard systemVoice == nil else { return }
-        if isOnFloor(index) {
-            play(samples, voice)
-        } else if level > -50 || !voice.waiting.isEmpty {
-            voice.waiting.append(samples)
-        }
+        let before = duet?.onAir
+        if let output = duet?.audio(samples, speaker) { take(output) } else if systemVoice == nil { play(samples) }
+        if let after = duet?.onAir, after != before { note("звучит \(after.label)") }
     }
 
-    private func isOnFloor(_ index: Int) -> Bool { voices.count == 1 || turns.floor == nil || turns.floor == index }
-
-    /// Голоса не перебивают друг друга: второй ждёт, пока первый закончит свою реплику.
-    private func passFloor(at now: TimeInterval) {
-        guard voices.count == 2, let floor = turns.floor else { return }
-        let speaking = voices[floor]
-        speaking.output.isHurrying = turns.isHurrying
-        let silence = speaking.output.speaking > 0.02 ? 0 : now - speaking.lastVoice
-        let isSentenceOver = speaking.endsSentence && speaking.translatedSentences >= speaking.originalSentences
-        guard turns.advance(at: now, silence: silence, isSentenceOver: isSentenceOver), let index = turns.floor else { return }
-        speaking.translatedSentences = 0
-
-        let next = voices[index]
-        next.output.isHurrying = turns.isHurrying
-        show(next.waitingText, index)
-        let samples = next.waiting.flatMap { $0 }
-        next.waiting = []
-        next.waitingText = ""
-        if !samples.isEmpty { play(samples, next) }
-    }
-
-    private func play(_ samples: [Float], _ voice: Voice) {
+    private func play(_ samples: [Float]) {
         let now = ProcessInfo.processInfo.systemUptime
-        let queued = max(voice.output.remaining, voice.output.reserve)
-        let before = voice.output.underruns
-        guard voice.output.play(samples) else { return }
-        turns.spoke()
-        if voice.output.underruns > before { note(String(format: "ОБРЫВ звука, запас теперь %.2f с", voice.output.reserve)) }
+        let queued = max(output.remaining, output.reserve)
+        let before = output.underruns
+        guard output.play(samples) else { return }
+        if output.underruns > before { note(String(format: "ОБРЫВ звука, запас теперь %.2f с", output.reserve)) }
         latency.audioArrived(at: now)
         delivery.voiceArrived(at: now, queued: queued)
         onTiming?(latency, delivery)
     }
 
     private func note(_ text: String, _ index: Int? = nil) {
-        let who = voices.count == 2 ? index.flatMap(Speaker.init).map { "[\($0.label)] " } ?? "" : ""
+        let who = clients.count == 2 ? index.flatMap(Speaker.init).map { "[\($0.label)] " } ?? "" : ""
         log?.event(source, who + text)
     }
 }

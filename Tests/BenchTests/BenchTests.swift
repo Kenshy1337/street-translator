@@ -7,34 +7,13 @@ import XCTest
 final class BenchTests: XCTestCase {
     private struct Variant {
         let name: String
-        var voice: String?
-        var instruction: String?
-        var choice: VoiceChoice?
-        var hint: (Speaker) -> String? = { $0.instruction }
+        let choice: VoiceChoice
     }
 
     private static let variants = [
-        Variant(name: "default"),
-        Variant(name: "hint", instruction: """
-        The audio is a conversation between several people. When a speaker talks about themselves, \
-        use grammatical gender that matches the speaker's voice: feminine forms for a woman's voice, \
-        masculine forms for a man's voice.
-        """),
-        Variant(name: "fixed", voice: "Kore"),
-        // Женщины и мужчины в отдельных сеансах.
-        Variant(name: "split", choice: .split),
-        // Подбор подсказки.
-        Variant(name: "none", choice: .split, hint: { _ in nil }),
-        Variant(name: "russian", choice: .split, hint: {
-            $0 == .woman ? "Говорит женщина. О себе она говорит в женском роде." : "Говорит мужчина. О себе он говорит в мужском роде."
-        }),
-        Variant(name: "anylang", choice: .split, hint: {
-            let (who, forms) = $0 == .woman ? ("a woman", "feminine") : ("a man", "masculine")
-            return """
-            Translate into Russian. The speech can be in any language: recognize the language only from the audio. \
-            The speaker is \(who): in Russian, use \(forms) grammatical forms when the speaker talks about themselves.
-            """
-        }),
+        Variant(name: "default", choice: .natural),
+        Variant(name: "duet", choice: .duet),
+        Variant(name: "fixed", choice: .single("Kore")),
     ]
 
     private struct Moment: Codable { let time: Double; let kind: String; let text: String }
@@ -93,8 +72,7 @@ final class BenchTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let log = try SessionLog(folder: folder.appending(path: "log"))
-        let clients = variant.choice.map { GeminiClient.clients(apiKey: key, model: model, targetLanguage: "ru", voice: $0, instruction: variant.hint) }
-            ?? [GeminiClient(apiKey: key, model: model, targetLanguage: "ru", voice: variant.voice, instruction: variant.instruction)]
+        let clients = GeminiClient.clients(apiKey: key, model: model, targetLanguage: "ru", voice: variant.choice)
         let line = try TranslationLine(source: .phone, clients: clients, queue: DispatchQueue(label: "bench"), log: log)
 
         let start = ProcessInfo.processInfo.systemUptime

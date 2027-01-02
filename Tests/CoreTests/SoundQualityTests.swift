@@ -181,87 +181,107 @@ final class SpeakerTests: XCTestCase {
         return (0..<count).map { PCM.encodeInt16(Array(sound[$0 * 1600..<($0 + 1) * 1600])) }
     }
 
-    func testRouterSplitsSpeakersAndLosesNothing() {
-        var router = SpeakerRouter()
-        let script: [(Speaker?, Int)] = [(nil, 3), (.woman, 15), (nil, 2), (.man, 20), (nil, 3), (.woman, 10), (nil, 6), (.woman, 8)]
-        var sent: [Speaker: Int] = [:], order: [Speaker] = [], total = 0
-        func take(_ parts: [(speaker: Speaker, chunks: [Data])]) {
-            for part in parts {
-                sent[part.speaker, default: 0] += part.chunks.count
-                if order.last != part.speaker { order.append(part.speaker) }
-            }
-        }
+    func testTrackerNoticesWhoSpeaks() {
+        var tracker = SpeakerTracker()
+        let script: [(Speaker?, Int)] = [(nil, 3), (.woman, 15), (nil, 2), (.man, 20), (nil, 3), (.man, 10), (nil, 6), (.woman, 8)]
+        var turns: [SpeakerTracker.Turn] = [], index = 0
         for (speaker, count) in script {
-            for chunk in chunks(speaker, count) { take(router.route([chunk])); total += 1 }
-        }
-        take(router.finish())
-        XCTAssertEqual(order, [.woman, .man, .woman])
-        XCTAssertEqual(sent.values.reduce(0, +), total, "ни один кусочек не потерян")
-        XCTAssertEqual(sent[.man]!, 22, accuracy: 3)
-    }
-
-    func testRouterBarelyDelaysTheSameSpeaker() {
-        var router = SpeakerRouter()
-        _ = chunks(.man, 15).map { router.route([$0]) }
-        _ = chunks(nil, 2).map { router.route([$0]) }
-        let released = chunks(.man, 3).firstIndex { !router.route([$0]).isEmpty }
-        XCTAssertLessThanOrEqual(try XCTUnwrap(released), 1, "не дольше 200 мс")
-    }
-
-    func testTwoVoicesSpeakInTurn() throws {
-        let woman = try MockGemini(lag: 15, voice: PCM.encodeInt16([Float](repeating: 0.2, count: 2400)), pause: Data(count: 4800), countsAnyLoudSpeech: true)
-        let man = try MockGemini(lag: 15, voice: PCM.encodeInt16([Float](repeating: -0.2, count: 2400)), pause: Data(count: 4800), countsAnyLoudSpeech: true)
-        let clients = [woman, man].map { GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: $0.url) }
-        let line = try TranslationLine(source: .phone, clients: clients, queue: DispatchQueue(label: "test.two"), detector: LoudDetector())
-        let engine = AVAudioEngine()
-        try engine.enableManualRenderingMode(.offline, format: TranslationLine.voiceFormat, maximumFrameCount: 480)
-        line.attach(to: engine)
-        try engine.start()
-        line.resume()
-        line.connect()
-        defer { line.stop(); engine.stop(); woman.stop(); man.stop() }
-
-        let input = chunks(.woman, 20) + chunks(nil, 3) + chunks(.man, 20) + chunks(nil, 90)
-        let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 480)!
-        var signs: [Float] = [], rendered = 0.0
-        let start = ProcessInfo.processInfo.systemUptime
-        for (index, chunk) in input.enumerated() {
-            let sound = PCM.decodeInt16(chunk)
-            let microphone = AVAudioPCMBuffer(pcmFormat: TranslationLine.format, frameCapacity: 1600)!
-            microphone.frameLength = 1600
-            for i in 0..<1600 { microphone.floatChannelData![0][i] = sound[i] }
-            line.receive(microphone)
-            while ProcessInfo.processInfo.systemUptime - start < Double(index + 1) * 0.1 {
-                Thread.sleep(forTimeInterval: 0.01)
-                while rendered < ProcessInfo.processInfo.systemUptime - start {
-                    guard try engine.renderOffline(480, to: buffer) == .success else { break }
-                    rendered += 0.02
-                    let middle = buffer.floatChannelData![0][240]
-                    if abs(middle) > 0.05 { signs.append(middle > 0 ? 1 : -1) }
-                }
+            for chunk in chunks(speaker, count) {
+                if let turn = tracker.process(PCM.decodeInt16(chunk), at: Double(index) * 0.1) { turns.append(turn) }
+                index += 1
             }
         }
-        XCTAssertGreaterThan(woman.received, 15)
-        XCTAssertGreaterThan(man.received, 15)
-        let changes = zip(signs, signs.dropFirst()).filter { $0 != $1 }.count
-        XCTAssertEqual(changes, 1, "сначала договаривает она, потом начинает он")
-        XCTAssertGreaterThan(signs.count, 150, "обе реплики прозвучали почти целиком")
+        XCTAssertEqual(turns.map(\.speaker), [.woman, .man, .woman])
+        XCTAssertEqual(turns[1].start, 2, accuracy: 0.15)
+        XCTAssertEqual(turns[2].start, 5.9, accuracy: 0.15)
     }
 
-    func testTurnsKeepOrder() {
-        var turns = TurnQueue()
-        turns.began(0, at: 0)
-        turns.began(1, at: 3)
-        XCTAssertEqual(turns.floor, 0)
-        turns.spoke()
-        XCTAssertFalse(turns.advance(at: 3.5, silence: 0.4, isSentenceOver: true), "ещё может прийти следующее предложение")
-        XCTAssertFalse(turns.advance(at: 5, silence: 1.3, isSentenceOver: false), "пауза посреди фразы")
-        XCTAssertTrue(turns.advance(at: 5, silence: 0.4, isSentenceOver: true))
-        XCTAssertEqual(turns.floor, 1)
-        XCTAssertFalse(turns.advance(at: 60, silence: 60, isSentenceOver: true), "никто не ждёт")
-        turns.began(0, at: 61)
-        XCTAssertFalse(turns.advance(at: 62, silence: 60, isSentenceOver: true), "его перевод ещё не пришёл")
-        XCTAssertTrue(turns.advance(at: 65, silence: 60, isSentenceOver: true), "и уже не придёт")
+    /// Оба переводчика говорят одно и то же: женский знаком «плюс», мужской «минус».
+    /// Фразы длиной `length` секунд, между ними пауза 0,2 с. Текст приходит раньше звука.
+    private func feed(_ duet: inout Duet, sentences: [Double], turns: [SpeakerTracker.Turn], manDelay: Double = 0,
+                      original: [Double], each: (Double, inout Duet) -> Duet.Output = { _, _ in Duet.Output() }) -> Duet.Output {
+        var output = Duet.Output(), turns = turns, original = original
+        func add(_ more: Duet.Output) { output.samples += more.samples; output.text += more.text }
+        func sound(_ time: Double, _ sign: Float) -> Float {
+            sentences.contains { time >= $0 && time < $0 + 1.3 } ? sign * 0.2 : 0
+        }
+        for step in 0..<Int((sentences.last! + 4) / 0.25) {
+            let time = Double(step) * 0.25
+            while let turn = turns.first, turn.start + 0.4 <= time + 1.2 { add(duet.turn(turn)); turns.removeFirst() }
+            while let end = original.first, end <= time { duet.original("x.", .woman); duet.original("x.", .man); original.removeFirst() }
+            for speaker in Speaker.allCases {
+                let delay = speaker == .man ? manDelay : 0
+                for (i, start) in sentences.enumerated() where start + delay - 0.5 >= time && start + delay - 0.5 < time + 0.25 {
+                    add(duet.translation(" Фраза\(i)\(speaker.label) конец.", speaker))
+                }
+                add(duet.audio((0..<6000).map { sound(time + Double($0) / 24_000 - delay, speaker == .woman ? 1 : -1) }, speaker))
+            }
+            add(each(time, &duet))
+        }
+        return output
+    }
+
+    func testDuetSwitchesBetweenSentences() {
+        for manDelay in [0, 0.4, -0.4] {
+            var duet = Duet()
+            _ = duet.started(.woman, at: 0)
+            _ = duet.started(.man, at: 0)
+            // Она говорит две фразы, он две, она одну. Перевод отстаёт на полторы секунды.
+            let output = feed(&duet, sentences: [2, 3.5, 5, 6.5, 8],
+                              turns: [.init(speaker: .woman, start: 0.5), .init(speaker: .man, start: 3.5), .init(speaker: .woman, start: 6.5)],
+                              manDelay: manDelay, original: [2, 3.4, 5, 6.4, 8])
+            XCTAssertEqual(output.text, " Фраза0ж конец. Фраза1ж конец.\nФраза2м конец. Фраза3м конец.\nФраза4ж конец.")
+            let signs = output.samples.filter { abs($0) > 0.1 }.map { $0 > 0 }
+            XCTAssertEqual(zip(signs, signs.dropFirst()).filter { $0 != $1 }.count, 2, "голос сменился ровно дважды")
+            XCTAssertEqual(Double(signs.count) / 24_000, 6.5, accuracy: 0.1, "ничего не потеряно и не повторено")
+        }
+    }
+
+    func testDuetSurvivesLostAndRestartedSessions() {
+        // Мужской сеанс не дали: всё говорит женский.
+        var alone = Duet()
+        _ = alone.started(.woman, at: 0)
+        _ = alone.lost(.man)
+        let output = feed(&alone, sentences: [2, 3.5, 5], turns: [.init(speaker: .man, start: 0.5), .init(speaker: .woman, start: 3.5)], original: [2, 3.4, 5])
+        XCTAssertEqual(Double(output.samples.filter { $0 > 0.1 }.count) / 24_000, 3.9, accuracy: 0.1)
+
+        // Звучащий сеанс пропал посреди речи: продолжает второй.
+        var duet = Duet()
+        _ = duet.started(.woman, at: 0)
+        _ = duet.started(.man, at: 0)
+        let rest = feed(&duet, sentences: [2, 3.5, 5, 6.5], turns: [.init(speaker: .woman, start: 0.5)], original: [2, 3.4, 5]) { time, duet in
+            time == 4 ? duet.lost(.woman) : Duet.Output()
+        }
+        XCTAssertGreaterThan(rest.samples.filter { $0 < -0.1 }.count, 24_000 * 2)
+        // И вернулся.
+        XCTAssertEqual(duet.started(.woman, at: 20), Duet.Output())
+    }
+
+    func testLanguageGuard() {
+        var guardian = LanguageGuard(target: "ru")
+        XCTAssertFalse(guardian.isWrong(after: "Я купил iPhone и MacBook Pro в магазине Apple Store вчера вечером"))
+        XCTAssertFalse(guardian.isWrong(after: "Springboks"))
+        XCTAssertTrue(guardian.isWrong(after: " So the scope is an advantage from the start of the second set"))
+        XCTAssertFalse(guardian.isWrong(after: " again"), "после перезапуска считаем заново")
+        var english = LanguageGuard(target: "en")
+        XCTAssertFalse(english.isWrong(after: "So the scope is an advantage from the start of the second set"))
+    }
+
+    func testRestartRepeatsLastSeconds() throws {
+        let server = try MockGemini(countsAnyLoudSpeech: true)
+        let client = GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: server.url)
+        defer { client.stop(); server.stop() }
+        var starts: [Int] = []
+        let lock = NSLock()
+        client.onStart = { start in lock.withLock { starts.append(start) } }
+        for _ in 0..<50 { client.send([MockGemini.speech]) }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(server.received, 50)
+        client.restart()
+        client.send([MockGemini.speech])
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(server.received, 81, "три секунды повторены")
+        XCTAssertEqual(lock.withLock { starts }, [0, 20])
     }
 
     /// Второй сеанс не дали: перевод продолжается одним.

@@ -116,7 +116,7 @@ struct SettingsView: View {
         SettingsPage(title: "Голос перевода") {
             Card { slider("Громкость", value: percent(model.volume), $model.volume, in: 0.2...2) }
             Card {
-                voiceRow("", "Как у говорящего")
+                voiceRow("", "Женский и мужской")
                 ForEach(TranslatorModel.voices, id: \.0) { name, title in
                     Hairline(inset: 20)
                     voiceRow(name, title)
@@ -124,7 +124,7 @@ struct SettingsView: View {
             }
             .disabled(model.isRunning || model.fastVoice || !model.model.hasPrefix("gemini-4"))
             .opacity(model.fastVoice || !model.model.hasPrefix("gemini-4") ? 0.45 : 1)
-            Note("«Как у говорящего» — самый точный, но в диалоге голос часто остаётся от первого собеседника. «Женщины и мужчины отдельно» — проба: голос и «я сделала» или «я сделал» совпадают, зато в диалогах перевод отстаёт на секунду больше и иногда теряет фразу. Выбор голоса работает только в Gemini 4.")
+            Note("«Женский и мужской» узнаёт, кто говорит: женщины звучат женским голосом, мужчины мужским, и «я сделала» или «я сделал» совпадают. Тратит вдвое больше токенов: 6000 в минуту на источник. «Подражать говорящему» копирует голос, но в диалоге часто остаётся на первом собеседнике. Выбор голоса работает только в Gemini 4.")
             Card { Toggle("Быстрый голос", isOn: $model.fastVoice).rowPadding() }
                 .disabled(model.isRunning)
             Note("Говорит голосом iPhone сразу, как появился текст. Голос Gemini приятнее, но приходит позже. Улучшенные голоса можно скачать в настройках iPhone: Универсальный доступ → Устный контент.")
@@ -132,16 +132,20 @@ struct SettingsView: View {
         }
     }
 
+    private func isChosen(_ name: String) -> Bool {
+        VoiceChoice(name: model.voiceName) == VoiceChoice(name: name)
+    }
+
     private func voiceRow(_ name: String, _ title: String) -> some View {
         Button { model.voiceName = name } label: {
             HStack {
                 Text(title)
                 Spacer()
-                if model.voiceName == name { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
+                if isChosen(name) { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
             }
             .rowPadding()
         }
-        .accessibilityAddTraits(model.voiceName == name ? .isSelected : [])
+        .accessibilityAddTraits(isChosen(name) ? .isSelected : [])
     }
 
     private var peoplePage: some View {
