@@ -52,7 +52,7 @@ final class VoiceOutput {
         let now = ProcessInfo.processInfo.systemUptime
         let isPlaying = playsUntil > now, backlog = max(0, playsUntil - now)
         let isIdle = !isPlaying && jitter.heldUntil == nil
-        let trimmed = trimmer.process(samples, isIdle: isIdle, canShorten: backlog > jitter.target + 0.1)
+        let trimmed = trimmer.process(samples, isIdle: isIdle, canShorten: backlog > jitter.target + 0.05)
         guard !trimmed.isEmpty else { return false }
 
         let lead = isIdle ? Double(samples.count - trimmed.count) / GeminiProtocol.outputRate : 0
@@ -109,7 +109,7 @@ final class VoiceOutput {
         }
         voice.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: voice.count) }
         buffer.frameLength = AVAudioFrameCount(voice.count)
-        endsLoud = !endsPhrase && PCM.levelDb(Array(voice.suffix(240))) > -40
+        if !endsPhrase { endsLoud = PCM.levelDb(Array(voice.suffix(240))) > -40 }
         onPlayed?(voice)
 
         playsUntil = max(playsUntil, ProcessInfo.processInfo.systemUptime) + Double(voice.count) / GeminiProtocol.outputRate

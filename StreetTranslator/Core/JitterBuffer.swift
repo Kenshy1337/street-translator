@@ -3,8 +3,8 @@ import Foundation
 /// Небольшой запас звука перед началом фразы. Сеть приносит звук неровно,
 /// и без запаса слово рвётся посередине: это слышно как треск.
 struct JitterBuffer {
-    static let minTarget: TimeInterval = 0.2
-    static let maxTarget: TimeInterval = 0.45
+    static let minTarget: TimeInterval = 0.3
+    static let maxTarget: TimeInterval = 0.5
 
     /// На сколько задерживаем фразу. Растёт, если сеть подводит, и потихоньку возвращается.
     private(set) var target = minTarget
@@ -22,10 +22,12 @@ struct JitterBuffer {
             if endsLoud, time - playsUntil < 0.5 {
                 underruns += 1
                 target = min(Self.maxTarget, target + 0.08)
+                // Слово уже разорвано: продолжаем сразу, большой запас наберём в ближайшей паузе.
+                heldUntil = time + 0.05
             } else {
                 target = max(Self.minTarget, target - 0.01)
+                heldUntil = time + target + lead
             }
-            heldUntil = time + target + lead
         }
         held += samples
         return time >= heldUntil! ? release() : []

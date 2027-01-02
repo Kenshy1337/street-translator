@@ -91,7 +91,7 @@ final class PlaybackTests: XCTestCase {
         }
         let arrived = try XCTUnwrap(server.firstVoiceAt), heard = try XCTUnwrap(ear.firstSound)
         print("DELAY from server to ear: \(heard - arrived) s, voiced \(ear.voicedSeconds) s")
-        XCTAssertLessThan(heard - arrived, 0.4, "между приходом звука и наушниками не должно быть очереди")
+        XCTAssertLessThan(heard - arrived, 0.5, "между приходом звука и наушниками не должно быть очереди")
         XCTAssertGreaterThan(ear.voicedSeconds, 1.4, "речь должна дойти целиком, с поправкой на ускорение")
     }
 
