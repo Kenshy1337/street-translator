@@ -3,7 +3,7 @@ on:
   push:
     branches: [free-mode]
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: free
   cancel-in-progress: true
@@ -18,5 +18,8 @@ jobs:
             cp "$(ls $S/System/Library/Frameworks/$f.framework/Modules/$f.swiftmodule/arm64*-apple-ios.swiftinterface | head -1)" api/$f.txt || true
           done
           ls -l api; sw_vers
-      - uses: actions/upload-artifact@v4
-        with: {name: api, path: api}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd api && git init -qb free-out && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm api
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" free-out
