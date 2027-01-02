@@ -29,6 +29,8 @@ struct SpeakerTracker {
     private var meter = SpeakerMeter()
     private var evidence: [Float] = []
     private var start: TimeInterval = 0
+    /// С этого момента голос непонятен: если окажется, что это другой человек, заговорил он здесь.
+    private var unsureSince: TimeInterval?
 
     /// Кусочек 100 мс, который начался в `position`. Возвращает новую реплику, если заговорил другой.
     mutating func process(_ samples: [Float], at position: TimeInterval) -> Turn? {
@@ -55,12 +57,18 @@ struct SpeakerTracker {
             // Короткое «да» и тишина: решаем по тому, что есть.
             if !isVoiced, quiet + 1 >= 3 {
                 state = .pause
-                return evidence.count >= 4 && abs(average) > 0.5 ? settle(at: start) : nil
+                return decide(evidence.count >= 4 && abs(average) > 0.5)
             }
         }
         guard isClear else { return nil }
         state = .running
-        return current == nil || abs(average) > 0.5 ? settle(at: start) : nil
+        return decide(current == nil || abs(average) > 0.5)
+    }
+
+    private mutating func decide(_ isSure: Bool) -> Turn? {
+        if isSure { return settle(at: start) }
+        unsureSince = unsureSince ?? start
+        return nil
     }
 
     private var average: Float { evidence.isEmpty ? 0 : evidence.reduce(0, +) / Float(evidence.count) }
@@ -74,9 +82,13 @@ struct SpeakerTracker {
     }
 
     private mutating func settle(at start: TimeInterval) -> Turn? {
-        defer { evidence = [] }
+        defer {
+            evidence = []
+            unsureSince = nil
+        }
         guard speaker != current else { return nil }
         current = speaker
-        return Turn(speaker: speaker, start: max(0, start))
+        let begin = unsureSince.map { start - $0 < 2 ? min($0, start) : start } ?? start
+        return Turn(speaker: speaker, start: max(0, begin))
     }
 }

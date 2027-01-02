@@ -48,7 +48,7 @@ struct Duet {
     private static let earliest = 0.2, latest = 4.0
     /// Раньше этого фраза может ещё относиться к прошлому человеку: сверяемся со счётом фраз.
     /// Дольше ждать нельзя: Gemini иногда склеивает две фразы в одну, и счёт не сойдётся.
-    private static let doubtful = 1.3
+    private static let doubtful = 0.8
     private static let stops = Set(".!?…。！？।")
 
     private var sessions = [Session(), Session()]
