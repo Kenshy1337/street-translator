@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Чтобы превращать речь в текст прямо на iPhone. Звук никуда не отправляется.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>screen-capture</string>
+	</array>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Чтобы услышать и перевести видео, которое ты смотришь. Картинка экрана не используется и не сохраняется.</string>
+</dict>
+</plist>

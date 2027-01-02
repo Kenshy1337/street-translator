@@ -8,18 +8,55 @@ concurrency:
   group: free
   cancel-in-progress: true
 jobs:
-  api:
-    runs-on: xcode-27
-    timeout-minutes: 15
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
     steps:
-      - run: |
-          S=$(xcrun --sdk iphoneos --show-sdk-path); mkdir api
-          for f in Speech Translation _Translation_SwiftUI; do
-            cp "$(ls $S/System/Library/Frameworks/$f.framework/Modules/$f.swiftmodule/arm64*-apple-ios.swiftinterface | head -1)" api/$f.txt || true
+      - uses: actions/checkout@v4
+      - name: Test
+        run: cd Free && swift test 2>&1 | tail -40
+        shell: bash -eo pipefail {0}
+      - name: Real speech
+        continue-on-error: true
+        run: |
+          cd Free
+          say -v Samantha -o /tmp/a.aiff "Good morning everyone. Today we're going to look at how cells make energy, because it explains a lot about how your body works. It all starts in the mitochondria. When you eat something, your body breaks it down into glucose, and glucose enters the cell. Now, here is the interesting part. Without oxygen, the cell gets only two units of A T P, but with oxygen it gets about thirty. So why does this matter? Dr. Smith will explain that next week."
+          afconvert -f WAVE -d LEF32@24000 -c 1 /tmp/a.aiff /tmp/a.wav
+          swift build --product probe 2>&1 | tail -3
+          perl -e 'alarm 420; exec @ARGV' .build/debug/probe /tmp/a.wav en
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app
+        shell: bash -eo pipefail {0}
+        run: |
+          cd Free
+          xcodebuild -project ShprahFree.xcodeproj -target ShprahFree -sdk iphoneos -configuration Release \
+            SYMROOT="$PWD/out" CODE_SIGNING_ALLOWED=NO build | grep -E "error|warning: |BUILD"
+          PLIST=out/Release-iphoneos/ShprahFree.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" -c "Print :NSMicrophoneUsageDescription" -c "Print :NSSpeechRecognitionUsageDescription" -c "Print :NSScreenCaptureUsageDescription" "$PLIST"
+          mkdir -p Payload result && cp -R out/Release-iphoneos/ShprahFree.app Payload/
+          zip -qry result/ShprahFree.ipa Payload && ls -lh result
+      - name: Screenshots
+        continue-on-error: true
+        shell: bash -eo pipefail {0}
+        run: |
+          cd Free
+          xcodebuild -project ShprahFree.xcodeproj -target ShprahFree -sdk iphonesimulator -configuration Debug \
+            SYMROOT="$PWD/out" CODE_SIGNING_ALLOWED=NO build | grep -E "error|BUILD"
+          ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl bootstatus "$ID" -b >/dev/null
+          xcrun simctl install "$ID" out/Debug-iphonesimulator/ShprahFree.app
+          xcrun simctl ui "$ID" appearance dark
+          for mode in idle demo; do
+            xcrun simctl launch --terminate-running-process "$ID" com.kenshy1337.shprahfree -$mode
+            sleep 8; xcrun simctl io "$ID" screenshot result/$mode.png
           done
-          ls -l api; sw_vers
-      - env:
+      - name: Save
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd api && git init -qb free-out && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm api
+          cd Free/result && git init -qb free-out && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm "$GITHUB_SHA"
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" free-out

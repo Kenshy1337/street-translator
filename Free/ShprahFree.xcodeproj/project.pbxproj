@@ -1,0 +1,201 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		F10000000000000000000001 /* ShprahFree.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShprahFree.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F20000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = "App"; sourceTree = "<group>"; };
+		F20000000000000000000002 = {isa = PBXFileSystemSynchronizedRootGroup; path = "Logic"; sourceTree = "<group>"; };
+		F20000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = "../StreetTranslator/Core"; sourceTree = "<group>"; };
+		F20000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../StreetTranslator/Audio/PhoneAudioCapture.swift"; sourceTree = "<group>"; };
+		F200000000000000000000B0 = {isa = PBXBuildFile; fileRef = F20000000000000000000010; };
+		F20000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../StreetTranslator/UI/LiquidOrb.swift"; sourceTree = "<group>"; };
+		F200000000000000000000B1 = {isa = PBXBuildFile; fileRef = F20000000000000000000011; };
+		F20000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../StreetTranslator/UI/Accent.swift"; sourceTree = "<group>"; };
+		F200000000000000000000B2 = {isa = PBXBuildFile; fileRef = F20000000000000000000012; };
+		F20000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "../StreetTranslator/Assets.xcassets"; sourceTree = "<group>"; };
+		F200000000000000000000B3 = {isa = PBXBuildFile; fileRef = F20000000000000000000013; };
+		F10000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				F20000000000000000000001,
+				F20000000000000000000002,
+				F20000000000000000000003,
+				F20000000000000000000010,
+				F20000000000000000000011,
+				F20000000000000000000012,
+				F20000000000000000000013,
+				F10000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F10000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000001 /* ShprahFree.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F10000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F200000000000000000000B0,
+				F200000000000000000000B1,
+				F200000000000000000000B2,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10000000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F200000000000000000000B3,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F10000000000000000000008 /* ShprahFree */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F1000000000000000000000A;
+			buildPhases = (
+				F10000000000000000000005 /* Sources */,
+				F10000000000000000000006 /* Frameworks */,
+				F10000000000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F20000000000000000000001,
+				F20000000000000000000002,
+				F20000000000000000000003,
+			);
+			name = ShprahFree;
+			productName = ShprahFree;
+			productReference = F10000000000000000000001 /* ShprahFree.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F10000000000000000000009 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = F1000000000000000000000B;
+			developmentRegion = ru;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ru,
+				Base,
+			);
+			mainGroup = F10000000000000000000003;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F10000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F10000000000000000000008 /* ShprahFree */,
+			);
+		};
+		F1000000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F1000000000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		F1000000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Shprah Free";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Чтобы слышать речь вокруг и переводить её в наушники.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kenshy1337.shprahfree;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		F1000000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Shprah Free";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Чтобы слышать речь вокруг и переводить её в наушники.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kenshy1337.shprahfree;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		F1000000000000000000000A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F1000000000000000000000E /* Debug */,
+				F1000000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F1000000000000000000000B = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F1000000000000000000000C /* Debug */,
+				F1000000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = F10000000000000000000009 /* Project object */;
+}

@@ -7,3 +7,6 @@ xcuserdata/
 Secrets*
 bench/work/
 .env
+Free/out/
+Free/Payload/
+Free/result/

@@ -4,6 +4,8 @@ import AVFoundation
 final class SystemVoice {
     /// Звук в формате перевода: 24 кГц, моно.
     var onSamples: (([Float]) -> Void)?
+    /// Во сколько раз быстрее обычного говорить следующую фразу. Спрашиваем на главном потоке.
+    var tempo: () -> Float = { 1.08 }
 
     private let synthesizer = AVSpeechSynthesizer()
     private let voice: AVSpeechSynthesisVoice
@@ -40,7 +42,7 @@ final class SystemVoice {
         lastBuffer = ProcessInfo.processInfo.systemUptime
         let utterance = AVSpeechUtterance(string: waiting.removeFirst())
         utterance.voice = voice
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.08
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * tempo()
         var converter: AVAudioConverter?
         synthesizer.write(utterance) { [weak self] buffer in
             guard let pcm = buffer as? AVAudioPCMBuffer else { return }
