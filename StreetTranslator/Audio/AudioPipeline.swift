@@ -14,8 +14,7 @@ final class AudioPipeline {
         var ducksOriginal: Bool
         /// Голос iPhone вместо голоса Gemini.
         var fastVoice: Bool
-        /// Имя голоса Gemini. Пусто — подражать говорящему.
-        var voiceName: String
+        var voice: VoiceChoice
         /// Папка для журнала. nil — журнал выключен.
         var logFolder: URL?
     }
@@ -189,10 +188,9 @@ final class AudioPipeline {
     }
 
     private func add(_ source: SoundSource) throws {
-        let client = GeminiClient(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage,
-                                  voice: settings.voiceName.isEmpty ? nil : settings.voiceName)
+        let clients = GeminiClient.clients(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage, voice: settings.voice)
         let voice = settings.fastVoice ? SystemVoice(language: settings.targetLanguage) : nil
-        let channel = try TranslationLine(source: source, client: client, queue: queue, systemVoice: voice, log: log)
+        let channel = try TranslationLine(source: source, clients: clients, queue: queue, systemVoice: voice, log: log)
         channel.onUpdate = { [weak self] in self?.publish() }
         channel.onTiming = { [weak self] in
             self?.status.latency = $0

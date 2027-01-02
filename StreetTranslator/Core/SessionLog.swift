@@ -6,6 +6,8 @@ final class SessionLog {
     enum Track: String, CaseIterable {
         case input = "1-вход"      // что услышал телефон
         case gemini = "2-gemini"   // что ответил Gemini
+        case geminiWoman = "2-gemini-ж"
+        case geminiMan = "2-gemini-м"
         case played = "3-наушники" // что услышал человек
     }
 

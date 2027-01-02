@@ -2,6 +2,7 @@
 import io, pathlib, sys, tarfile, urllib.request
 import numpy as np, soundfile as sf, torch
 from scipy.signal import resample_poly
+import teacher
 from make import HF, RATE, level, noise, rows
 from voice import BANDS, features
 
@@ -11,21 +12,23 @@ rng = np.random.default_rng(3)
 
 
 def load(lang, per_sex):
-    found = []
-    left = dict(m=per_sex, f=per_sex)
-    for split in ["dev", "test"]:
-        info = {r["file"]: r for r in rows(lang, split)}
-        if not any(left[r["sex"]] > 0 for r in info.values() if r["sex"] in left): continue
-        with urllib.request.urlopen(f"{HF}{lang}/audio/{split}.tar.gz", timeout=120) as web, tarfile.open(fileobj=web, mode="r|gz") as tar:
-            for m in tar:
-                r = info.get(m.name.rsplit("/", 1)[-1])
-                if not r or left.get(r["sex"], 0) <= 0: continue
-                x, _ = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
-                left[r["sex"]] -= 1
-                found.append((x[:RATE * 8], r["sex"]))
-                if max(left.values()) <= 0: break
-        if max(left.values()) <= 0: break
-    print("DATA", lang, {k: per_sex - v for k, v in left.items()}, flush=True)
+    """Записи dev; пол ставит большая модель."""
+    found, left, agree, seen = [], dict(m=per_sex, f=per_sex), [], 0
+    info = {r["file"]: r for split in ["dev"] for r in rows(lang, split)}
+    with urllib.request.urlopen(f"{HF}{lang}/audio/dev.tar.gz", timeout=120) as web, tarfile.open(fileobj=web, mode="r|gz") as tar:
+        for m in tar:
+            r = info.get(m.name.rsplit("/", 1)[-1])
+            if not r or r["n"] < 4 * RATE: continue
+            if max(left.values()) <= 0 or seen >= per_sex * 3: break
+            x, _ = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
+            seen += 1
+            who = teacher.sex(level(x))
+            if not who: continue
+            agree.append(who == r["sex"])
+            if left[who] <= 0: continue
+            left[who] -= 1
+            found.append((x[:RATE * 8], who))
+    print("DATA", lang, {k: per_sex - v for k, v in left.items()}, f"разметка FLEURS верна в {100 * np.mean(agree):.0f}%", flush=True)
     return found
 
 
@@ -51,8 +54,8 @@ def table(langs, per_sex, copies):
     return X, y, groups
 
 
-X, y, _ = table(TRAIN, 110, 3)
-V, z, g = table(HELD, 120, 2)
+X, y, _ = table(TRAIN, 45, 4)
+V, z, g = table(HELD, 40, 2)
 A = torch.tensor(np.concatenate(X), dtype=torch.float32)
 B = torch.tensor(np.concatenate([np.full(len(f), float(s)) for f, s in zip(X, y)]), dtype=torch.float32)
 print("FRAMES", A.shape, float(B.mean()))

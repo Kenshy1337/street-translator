@@ -84,7 +84,7 @@ final class SoundQualityTests: XCTestCase {
         for i in 0..<300 {
             seed = seed &* 1_664_525 &+ 1_013_904_223
             let time = Double(i) * 0.1 + Double(seed >> 16) / 65_535 * 0.09
-            if started, playedUntil < time { gaps += 1; if prebuffer { jitter.ranDry(at: playedUntil) } }
+            if started, playedUntil < time { gaps += 1; if prebuffer { jitter.ranDry(at: playedUntil, midWord: true) } }
             let isPlaying = playedUntil > time
             let chunk = [Float](repeating: 0.1, count: 2400)
             let ready = prebuffer ? jitter.push(chunk, isPlaying: isPlaying, at: time) : chunk
@@ -133,5 +133,119 @@ final class SoundQualityTests: XCTestCase {
     func testLanguageIsParsed() {
         let message = #"{"serverContent":{"inputTranscription":{"text":"こんにちは","languageCode":"ja"}}}"#
         XCTAssertEqual(GeminiProtocol.parse(Data(message.utf8)), [.language("ja"), .original("こんにちは")])
+    }
+}
+
+/// Кто говорит: женщина или мужчина.
+final class SpeakerTests: XCTestCase {
+    /// Тот же сигнал, что в bench/train_voice.py.
+    private func probe(pitch: Double, formant: Double, seconds: Double = 1) -> [Float] {
+        (0..<Int(seconds * 16_000)).map { i in
+            let t = Double(i) / 16_000
+            return Float((1..<Int(7000 / pitch)).reduce(0.0) { sum, k in
+                let f = pitch * Double(k)
+                return sum + sin(2 * .pi * f * t) / (1 + pow((f - formant) / 400, 2))
+            } * 0.1)
+        }
+    }
+
+    func testMeterMatchesTraining() {
+        for check in SpeakerWeights.checks {
+            var meter = SpeakerMeter()
+            let answers = meter.process(probe(pitch: check.pitch, formant: check.formant))
+            XCTAssertEqual(answers.count, check.frames)
+            XCTAssertEqual(answers.reduce(0, +) / Float(max(1, answers.count)), check.answer, accuracy: 0.1)
+        }
+    }
+
+    func testFourierTransform() {
+        let wave = (0..<512).map { sin(2 * .pi * Float($0) * 20 / 512) }
+        let power = FourierTransform(size: 512).power(wave)
+        XCTAssertEqual(power.indices.max { power[$0] < power[$1] }, 20)
+        XCTAssertEqual(power[20], 256 * 256, accuracy: 300)
+        XCTAssertLessThan(power[30], 1)
+    }
+
+    /// Голоса из проверочных сигналов: первый мужской, второй женский.
+    private func chunks(_ speaker: Speaker?, _ count: Int) -> [Data] {
+        guard let speaker else { return (0..<count).map { _ in SpeechGate.hush(bytes: 3200) } }
+        let check = SpeakerWeights.checks[speaker == .man ? 0 : 1]
+        let sound = probe(pitch: check.pitch, formant: check.formant, seconds: Double(count) / 10)
+        return (0..<count).map { PCM.encodeInt16(Array(sound[$0 * 1600..<($0 + 1) * 1600])) }
+    }
+
+    func testRouterSplitsSpeakersAndLosesNothing() {
+        var router = SpeakerRouter()
+        let script: [(Speaker?, Int)] = [(nil, 3), (.woman, 15), (nil, 2), (.man, 20), (nil, 3), (.woman, 10), (nil, 6), (.woman, 8)]
+        var sent: [Speaker: Int] = [:], order: [Speaker] = [], total = 0
+        func take(_ parts: [(speaker: Speaker, chunks: [Data])]) {
+            for part in parts {
+                sent[part.speaker, default: 0] += part.chunks.count
+                if order.last != part.speaker { order.append(part.speaker) }
+            }
+        }
+        for (speaker, count) in script {
+            for chunk in chunks(speaker, count) { take(router.route([chunk])); total += 1 }
+        }
+        take(router.finish())
+        XCTAssertEqual(order, [.woman, .man, .woman])
+        XCTAssertEqual(sent.values.reduce(0, +), total, "ни один кусочек не потерян")
+        XCTAssertEqual(sent[.man]!, 22, accuracy: 3)
+    }
+
+    func testRouterBarelyDelaysTheSameSpeaker() {
+        var router = SpeakerRouter()
+        _ = chunks(.man, 15).map { router.route([$0]) }
+        _ = chunks(nil, 2).map { router.route([$0]) }
+        let released = chunks(.man, 3).firstIndex { !router.route([$0]).isEmpty }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(released), 1, "не дольше 200 мс")
+    }
+
+    func testTwoVoicesSpeakInTurn() throws {
+        let woman = try MockGemini(lag: 15, voice: PCM.encodeInt16([Float](repeating: 0.2, count: 2400)), pause: Data(count: 4800), countsAnyLoudSpeech: true)
+        let man = try MockGemini(lag: 15, voice: PCM.encodeInt16([Float](repeating: -0.2, count: 2400)), pause: Data(count: 4800), countsAnyLoudSpeech: true)
+        let clients = [woman, man].map { GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: $0.url) }
+        let line = try TranslationLine(source: .phone, clients: clients, queue: DispatchQueue(label: "test.two"), detector: LoudDetector())
+        let engine = AVAudioEngine()
+        try engine.enableManualRenderingMode(.offline, format: TranslationLine.voiceFormat, maximumFrameCount: 480)
+        line.attach(to: engine)
+        try engine.start()
+        line.resume()
+        line.connect()
+        defer { line.stop(); engine.stop(); woman.stop(); man.stop() }
+
+        let input = chunks(.woman, 20) + chunks(nil, 3) + chunks(.man, 20) + chunks(nil, 90)
+        let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 480)!
+        var signs: [Float] = [], rendered = 0.0
+        let start = ProcessInfo.processInfo.systemUptime
+        for (index, chunk) in input.enumerated() {
+            let sound = PCM.decodeInt16(chunk)
+            let microphone = AVAudioPCMBuffer(pcmFormat: TranslationLine.format, frameCapacity: 1600)!
+            microphone.frameLength = 1600
+            for i in 0..<1600 { microphone.floatChannelData![0][i] = sound[i] }
+            line.receive(microphone)
+            while ProcessInfo.processInfo.systemUptime - start < Double(index + 1) * 0.1 {
+                Thread.sleep(forTimeInterval: 0.01)
+                while rendered < ProcessInfo.processInfo.systemUptime - start {
+                    guard try engine.renderOffline(480, to: buffer) == .success else { break }
+                    rendered += 0.02
+                    let middle = buffer.floatChannelData![0][240]
+                    if abs(middle) > 0.05 { signs.append(middle > 0 ? 1 : -1) }
+                }
+            }
+        }
+        XCTAssertGreaterThan(woman.received, 15)
+        XCTAssertGreaterThan(man.received, 15)
+        let changes = zip(signs, signs.dropFirst()).filter { $0 != $1 }.count
+        XCTAssertEqual(changes, 1, "сначала договаривает она, потом начинает он")
+        XCTAssertGreaterThan(signs.count, 150, "обе реплики прозвучали почти целиком")
+    }
+
+    private final class LoudDetector: SpeechDetecting {
+        var onConfidence: ((Double) -> Void)?
+        func analyze(_ buffer: AVAudioPCMBuffer) {
+            let samples = Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
+            onConfidence?(PCM.levelDb(samples) > -40 ? 0.9 : 0)
+        }
     }
 }

@@ -1,5 +1,32 @@
 import Foundation
 
+/// Чьим голосом звучит перевод.
+enum VoiceChoice: Equatable {
+    /// Подражает говорящим, женщины и мужчины отдельно.
+    case mirror
+    /// Один женский голос для всех женщин, один мужской для мужчин.
+    case pair
+    /// Один голос на всех.
+    case single(String)
+
+    init(name: String) {
+        self = name.isEmpty ? .mirror : name == "pair" ? .pair : .single(name)
+    }
+}
+
+extension GeminiClient {
+    /// Сеансы для одной линии перевода: один или два, сначала женский.
+    static func clients(apiKey: String, model: String, targetLanguage: String, voice: VoiceChoice) -> [GeminiClient] {
+        if case .single(let name) = voice {
+            return [GeminiClient(apiKey: apiKey, model: model, targetLanguage: targetLanguage, voice: name)]
+        }
+        return Speaker.allCases.map {
+            GeminiClient(apiKey: apiKey, model: model, targetLanguage: targetLanguage,
+                         voice: voice == .pair ? $0.presetVoice : nil, instruction: $0.instruction(target: targetLanguage))
+        }
+    }
+}
+
 /// WebSocket к Gemini. Подключается сам, когда есть что отправить,
 /// и переподключается, если сервер закрыл сессию (у Live API они ограничены по времени).
 final class GeminiClient {

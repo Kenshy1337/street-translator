@@ -7,6 +7,7 @@ final class TranslatorModel: ObservableObject {
     static let models = ["gemini-4-live-translate", "gemini-3.5-live-translate-preview"]
     static func name(of model: String) -> String { model.hasPrefix("gemini-4") ? "Gemini 4" : "Gemini 3.5" }
     static let voices = [
+        ("pair", "Ровный, женский и мужской"),
         ("Kore", "Женский, уверенный"), ("Aoede", "Женский, лёгкий"), ("Leda", "Женский, молодой"),
         ("Charon", "Мужской, спокойный"), ("Puck", "Мужской, живой"), ("Orus", "Мужской, твёрдый"),
     ]
@@ -63,7 +64,7 @@ final class TranslatorModel: ObservableObject {
             apiKey: key, model: model, targetLanguage: language,
             minLevelDb: Float(minLevelDb), volume: Float(volume),
             canUseMicrophone: canUseMicrophone, includesPhone: includesPhone, ducksOriginal: ducksOriginal,
-            fastVoice: fastVoice, voiceName: voiceName, logFolder: keepsLog ? Self.logFolder : nil
+            fastVoice: fastVoice, voice: VoiceChoice(name: voiceName), logFolder: keepsLog ? Self.logFolder : nil
         ))
         pipeline.onStatus = { [weak self, weak pipeline] status in
             Task { @MainActor in

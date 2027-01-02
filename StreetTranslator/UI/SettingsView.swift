@@ -124,7 +124,7 @@ struct SettingsView: View {
             }
             .disabled(model.isRunning || model.fastVoice || !model.model.hasPrefix("gemini-4"))
             .opacity(model.fastVoice || !model.model.hasPrefix("gemini-4") ? 0.45 : 1)
-            Note("Подражая говорящему, Gemini иногда путает голоса, особенно когда люди быстро сменяют друг друга. С выбранным голосом все звучат одинаково, зато ровно. Только для Gemini 4.")
+            Note("Первые два варианта отличают женщин от мужчин: голос и «я сделала» или «я сделал» совпадают с говорящим. Остальные озвучивают всех одним голосом. Выбор голоса работает только в Gemini 4.")
             Card { Toggle("Быстрый голос", isOn: $model.fastVoice).rowPadding() }
                 .disabled(model.isRunning)
             Note("Говорит голосом iPhone сразу, как появился текст. Голос Gemini приятнее, но приходит позже. Улучшенные голоса можно скачать в настройках iPhone: Универсальный доступ → Устный контент.")
