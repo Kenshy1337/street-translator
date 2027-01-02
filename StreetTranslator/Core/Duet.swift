@@ -42,6 +42,8 @@ struct Duet {
     private static let quietDb: Float = -42
     /// Без задержек сети кусочек приходит через столько после своего момента.
     private static let delivery = 0.97
+    /// Шесть секунд кусочками по четверти.
+    private static let patience = 24
     /// Перевод новой реплики начинается через 0,2–4 с после неё самой.
     private static let earliest = 0.2, latest = 4.0
     /// Раньше этого фраза может ещё относиться к прошлому человеку: сверяемся со счётом фраз.
@@ -150,11 +152,12 @@ struct Duet {
 
     // MARK: -
 
-    /// Сверяет часы сеанса. Раньше срока звук прийти не может, а опоздать может: верим самому быстрому из последних кусочков.
+    /// Сверяет часы сеанса. Раньше срока звук прийти не может. А опаздывает он часто: сервер замирает
+    /// на секунду-две и досылает всё разом, часы от этого не сдвигаются. Поэтому вперёд переводим, только если отставание держится.
     private mutating func keepTime(_ speaker: Speaker, _ now: TimeInterval) {
-        self[speaker].leads = Array((self[speaker].leads + [self[speaker].position - now]).suffix(8))
+        self[speaker].leads = Array((self[speaker].leads + [self[speaker].position - now]).suffix(Self.patience))
         let error = -Self.delivery - self[speaker].leads.max()!
-        guard error < -0.02 || (error > 0.05 && self[speaker].leads.count == 8) else { return }
+        guard error < -0.02 || (error > 0.05 && self[speaker].leads.count == Self.patience) else { return }
         self[speaker].leads = self[speaker].leads.map { $0 + error }
         shift(speaker, by: error)
     }

@@ -201,7 +201,7 @@ final class SpeakerTests: XCTestCase {
     /// Оба переводчика говорят одно и то же: женский знаком «плюс», мужской «минус».
     /// Фразы длиной `length` секунд, между ними пауза 0,2 с. Текст приходит раньше звука.
     private func feed(_ duet: inout Duet, sentences: [Double], turns: [SpeakerTracker.Turn], manDelay: Double = 0,
-                      original: [Double], each: (Double, inout Duet) -> Duet.Output = { _, _ in Duet.Output() }) -> Duet.Output {
+                      original: [Double], stall: Range<Double>? = nil, each: (Double, inout Duet) -> Duet.Output = { _, _ in Duet.Output() }) -> Duet.Output {
         var output = Duet.Output(), turns = turns, original = original
         func add(_ more: Duet.Output) { output.samples += more.samples; output.text += more.text }
         func sound(_ time: Double, _ sign: Float) -> Float {
@@ -217,7 +217,8 @@ final class SpeakerTests: XCTestCase {
                     add(duet.translation(" \(Self.phrases[i])\(speaker.label).", speaker))
                 }
                 // Приходит с опозданием до 0,1 с, как по сети.
-                let late = Double((step * 7 + speaker.rawValue * 3) % 5) * 0.025
+                var late = Double((step * 7 + speaker.rawValue * 3) % 5) * 0.025
+                if let stall, stall.contains(time) { late += stall.upperBound - time }
                 add(duet.audio((0..<6000).map { sound(time + Double($0) / 24_000 - delay, speaker == .woman ? 1 : -1) }, speaker, at: time + 0.25 + 0.97 + late))
             }
             add(each(time, &duet))
@@ -239,6 +240,19 @@ final class SpeakerTests: XCTestCase {
             XCTAssertEqual(zip(signs, signs.dropFirst()).filter { $0 != $1 }.count, 2, "голос сменился ровно дважды")
             XCTAssertEqual(Double(signs.count) / 24_000, 6.5, accuracy: 0.1, "ничего не потеряно и не повторено")
         }
+    }
+
+    /// Сервер замер на две секунды и дослал всё разом: переключения остаются на местах.
+    func testDuetSurvivesServerStall() {
+        var duet = Duet()
+        _ = duet.started(.woman, at: 0.97)
+        _ = duet.started(.man, at: 0.97)
+        let output = feed(&duet, sentences: [2, 3.5, 5, 6.5, 8],
+                          turns: [.init(speaker: .woman, start: 0.5), .init(speaker: .man, start: 3.5), .init(speaker: .woman, start: 6.5)],
+                          original: [2, 3.4, 5, 6.4, 8], stall: 4..<7)
+        XCTAssertEqual(output.text, " дом стоитж. кот спитж.\nлес шумитм. мяч летитм.\nснег идётж.")
+        let signs = output.samples.filter { abs($0) > 0.1 }.map { $0 > 0 }
+        XCTAssertEqual(zip(signs, signs.dropFirst()).filter { $0 != $1 }.count, 2)
     }
 
     /// Gemini склеил две фразы в одну: счёт не сходится, но переключения остаются на местах.
