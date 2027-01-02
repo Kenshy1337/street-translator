@@ -49,6 +49,7 @@ final class GeminiClient {
     private var isStopped = false
     private var failures = 0
     private var pending: [Data] = []
+    private var spokenLanguage: String?
     private let maxPending = 100 // 10 секунд
 
     init(apiKey: String, model: String, targetLanguage: String, voice: String? = nil, instruction: String? = nil,
@@ -59,6 +60,11 @@ final class GeminiClient {
         self.voice = voice
         self.instruction = instruction
         self.endpoint = endpoint
+    }
+
+    /// Новый сеанс не слышал начала разговора и первую фразу может принять за другой язык. Подсказываем.
+    func expect(language code: String) {
+        queue.async { self.spokenLanguage = Locale(identifier: "en").localizedString(forLanguageCode: code) }
     }
 
     func connect() { queue.async { self.openIfNeeded() } }
@@ -96,8 +102,9 @@ final class GeminiClient {
         task = socket
         socket.resume()
         receive(on: socket)
+        let hint = instruction.map { text in spokenLanguage.map { text + " The conversation is mostly in \($0)." } ?? text }
         do {
-            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice, instruction: instruction)
+            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice, instruction: hint)
             onLog?("подключаюсь: \(model), голос \(voice ?? "как у говорящего")")
             socket.send(.string(setup)) { [weak self] error in
                 if let error { self?.fail(socket, error) }

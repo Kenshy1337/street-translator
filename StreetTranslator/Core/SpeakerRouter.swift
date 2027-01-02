@@ -22,17 +22,19 @@ enum Speaker: Int, CaseIterable {
 struct SpeakerRouter {
     private enum State { case pause, deciding(quiet: Int), running }
 
-    /// Кадр = 20 мс. Тот же человек продолжает — хватит пары кадров, другой вступил — нужна уверенность.
-    var framesToStay = 4
-    var framesToSwitch = 12
-    var framesToGiveUp = 24
-    var certainty: Float = 0.5
+    /// Кадр = 20 мс, ответ сети от -4 до 4. Явный голос узнаём за шесть кадров, сомнительный слушаем дольше.
+    private func isClear(_ mean: Float, _ count: Int) -> Bool {
+        let stays = speaker(mean) == current, certainty = abs(mean)
+        return count >= 24 || (count >= 12 && certainty > 0.5) || (stays ? count >= 4 && certainty > 1 : count >= 6 && certainty > 2)
+    }
 
     private(set) var current: Speaker?
     private var state = State.pause
     private var meter = SpeakerMeter()
     private var held: [Data] = []
     private var evidence: [Float] = []
+    /// Что уже отправили с начала этой фразы: если ошиблись, повторим правильному сеансу.
+    private var sent: [Data] = []
 
     mutating func route(_ chunks: [Data]) -> [(speaker: Speaker, chunks: [Data])] {
         var output: [(speaker: Speaker, chunks: [Data])] = []
@@ -60,11 +62,13 @@ struct SpeakerRouter {
             }
             emit([chunk], into: &output)
             // Перебили без паузы: замечаем по долгому несовпадению.
-            evidence = Array((evidence + answers).suffix(30))
+            sent = Array((sent + [chunk]).suffix(15))
+            evidence = Array((evidence + answers).suffix(15))
             let mean = average
-            if evidence.count == 30, abs(mean) > 1.5, speaker(mean) != current {
+            if evidence.count == 15, abs(mean) > 2, speaker(mean) != current {
                 current = speaker(mean)
                 evidence = []
+                emit(sent, into: &output)
             }
         case .pause:
             held.append(chunk)
@@ -93,10 +97,7 @@ struct SpeakerRouter {
     private func speaker(_ value: Float) -> Speaker { value > 0 ? .woman : .man }
 
     private mutating func decide(into output: inout [(speaker: Speaker, chunks: [Data])]) {
-        let mean = average, stays = speaker(mean) == current
-        guard evidence.count >= framesToGiveUp
-            || (stays && evidence.count >= framesToStay)
-            || (evidence.count >= framesToSwitch && abs(mean) > certainty) else { return }
+        guard isClear(average, evidence.count) else { return }
         settle(into: &output)
         state = .running
     }
@@ -104,8 +105,9 @@ struct SpeakerRouter {
     private mutating func settle(into output: inout [(speaker: Speaker, chunks: [Data])]) {
         let mean = average
         // Сомневаемся — голос не меняем.
-        if current == nil || (abs(mean) > certainty && evidence.count >= framesToStay) { current = speaker(mean) }
+        if current == nil || (abs(mean) > 0.5 && evidence.count >= 4) { current = speaker(mean) }
         emit(held, into: &output)
+        sent = held
         held = []
         evidence = []
     }

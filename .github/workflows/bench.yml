@@ -46,6 +46,8 @@ jobs:
         run: python bench/make.py bench/work/live "$LANGS" "$PER"
       - env: { ONLY: "${{ inputs.only }}" }
         run: |
+          pip install -q numpy soundfile
+          python bench/mix.py bench/work/live
           mkdir picked && ls bench/work/play bench/work/live | grep -E "^(play|live).*\.(wav|json)" | grep -E "$ONLY" | while read f; do cp bench/work/${f%%-*}/"$f" picked/; done; ls -lh picked
       - uses: actions/upload-artifact@v4
         with: { name: scenes, path: picked, retention-days: 7 }

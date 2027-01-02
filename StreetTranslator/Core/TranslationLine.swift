@@ -241,6 +241,7 @@ final class TranslationLine {
         case .language(let code):
             guard code != language else { return }
             language = code
+            voices.forEach { $0.client.expect(language: code) }
             note("язык речи: \(code)", index)
         case .original(let text):
             note("ОРИГИНАЛ: \(text)", index)
