@@ -19,12 +19,13 @@ def load(lang, per_sex):
         for m in tar:
             r = info.get(m.name.rsplit("/", 1)[-1])
             if not r or r["n"] < 4 * RATE: continue
-            if max(left.values()) <= 0 or seen >= per_sex * 3: break
+            if max(left.values()) <= 0 or seen >= per_sex * 5: break
             x, _ = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
             seen += 1
             who = teacher.sex(level(x))
             if not who: continue
             agree.append(who == r["sex"])
+            if who != r["sex"]: continue  # верим, только когда обе разметки совпали
             if left[who] <= 0: continue
             left[who] -= 1
             found.append((x[:RATE * 8], who))

@@ -63,42 +63,33 @@ def save(out, name, lang, parts, gap, kind, rng):
 
 
 def fleurs(out, langs, per_lang):
-    splits = ["test", "dev", "train"]
+    import teacher
+    splits = ["test", "dev"]
     russian = {r["id"]: r["text"] for split in splits for r in rows("ru_ru", split)}
     for lang in langs:
         rng = np.random.default_rng(7)
-        pick = random.Random(7)
-        pool = dict(m=[], f=[])
+        need = 3 * per_lang
+        pool = dict(m={}, f={})
         for split in splits:  # в некоторых языках в test голоса только одного пола
-            if min(len({r["id"] for r in v}) for v in pool.values()) >= 6 * per_lang: break
-            for r in rows(lang, split):
-                if r["sex"] in pool and r["id"] in russian and 3 * RATE < r["n"] < 9 * RATE: pool[r["sex"]].append(r)
-        plan, used = [], set()
-        for k in range(per_lang):
-            scene = []
-            for i in range(6):
-                free = [r for r in pool["fm"[(i + k) % 2]] if r["id"] not in used]
-                if not free: break
-                r = pick.choice(free); used.add(r["id"]); scene.append(r)
-            if len(scene) >= 4: plan.append(scene)
-        if not plan:
-            print("SKIP", lang, {s: len(v) for s, v in pool.items()}); continue
-        sounds = {}
-        for split in splits:
-            need = {r["file"] for s in plan for r in s if r["split"] == split}
-            if not need: continue
+            if min(map(len, pool.values())) >= need: break
+            info = {r["file"]: r for r in rows(lang, split) if r["sex"] in pool and r["id"] in russian and 3 * RATE < r["n"] < 9 * RATE}
+            checked = dict(m=0, f=0)
             with urllib.request.urlopen(f"{HF}{lang}/audio/{split}.tar.gz", timeout=120) as web, tarfile.open(fileobj=web, mode="r|gz") as tar:
                 for m in tar:
-                    name = m.name.rsplit("/", 1)[-1]
-                    if name in need:
-                        x, rate = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
-                        assert rate == RATE and x.ndim == 1
-                        sounds[name] = x
-                        need.discard(name)
-                        if not need: break
-        for k, scene in enumerate(plan):
-            kind = [None, "street", "music"][k % 3]
-            save(out, f"live-{lang}-{k}", lang, [(sounds[r["file"]], r["sex"], r["text"], russian[r["id"]], []) for r in scene], 0.5, kind, rng)
+                    r = info.get(m.name.rsplit("/", 1)[-1])
+                    if not r or len(pool[r["sex"]]) >= need or any(r["id"] in p for p in pool.values()) or checked[r["sex"]] > 60: continue
+                    x, rate = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
+                    assert rate == RATE and x.ndim == 1
+                    checked[r["sex"]] += 1
+                    # Разметка пола в FLEURS местами неверная: верим, только когда согласна большая модель.
+                    if teacher.sex(level(x)) == r["sex"]: pool[r["sex"]][r["id"]] = (x, r)
+                    if min(map(len, pool.values())) >= need: break
+        queue = {s: list(p.values()) for s, p in pool.items()}
+        for k in range(per_lang):
+            scene = [queue["fm"[(i + k) % 2]].pop() for i in range(6) if queue["fm"[(i + k) % 2]]]
+            if len(scene) < 6:
+                print("SKIP", lang, k, {s: len(p) for s, p in pool.items()}); continue
+            save(out, f"live-{lang}-{k}", lang, [(x, r["sex"], r["text"], russian[r["id"]], []) for x, r in scene], 0.5, [None, "street", "music"][k % 3], rng)
 
 
 def dialogs(out):
@@ -112,11 +103,9 @@ def dialogs(out):
             x = np.concatenate([np.asarray(r.audio) for r in pipes[voice[0]](text, voice=voice)]).astype("float64")
             parts.append((resample_poly(x, 2, 3), sex, text, ref, words))
         save(out, f"play-{d['name']}", d["lang"], parts, d["gap"], d.get("noise"), np.random.default_rng(7))
-        for sex in "fm":  # те же реплики, но говорит только один
-            save(out, f"solo-{sex}-{d['name']}", d["lang"], [p for p in parts if p[1] == sex], 1.5, d.get("noise"), np.random.default_rng(7))
 
 
 if __name__ == "__main__":
     out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    dialogs(out)
-    fleurs(out, sys.argv[2].split(","), int(sys.argv[3]))
+    if len(sys.argv) > 2: fleurs(out, sys.argv[2].split(","), int(sys.argv[3]))
+    else: dialogs(out)

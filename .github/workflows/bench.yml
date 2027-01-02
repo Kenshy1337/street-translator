@@ -2,7 +2,7 @@ name: Bench
 on:
   workflow_dispatch:
     inputs:
-      langs: { default: "ja_jp,en_us,de_de,es_419,fr_fr,ko_kr,cmn_hans_cn,it_it,tr_tr,ka_ge,uk_ua,pl_pl" }
+      langs: { default: "en_us,de_de,es_419,fr_fr,it_it,pl_pl,sv_se,tr_tr,ja_jp,ko_kr,cmn_hans_cn,hi_in" }
       per_lang: { default: "2" }
       only: { description: Часть имени сцены (регулярка), default: "." }
       variants: { default: "default" }
@@ -22,22 +22,31 @@ jobs:
       - id: key
         env: { LANGS: "${{ inputs.langs }}" }
         run: echo "langs=${LANGS//,/+}" >> "$GITHUB_OUTPUT"
-      - id: cache
+      - id: play
         uses: actions/cache@v4
         with:
-          path: bench/work/scenes
-          key: scenes-${{ hashFiles('bench/make.py', 'bench/dialogs.json') }}-${{ steps.key.outputs.langs }}-${{ inputs.per_lang }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        env: { LANGS: "${{ inputs.langs }}", PER: "${{ inputs.per_lang }}" }
+          path: bench/work/play
+          key: play-${{ hashFiles('bench/dialogs.json') }}-2
+      - id: live
+        uses: actions/cache@v4
+        with:
+          path: bench/work/live
+          key: live-${{ hashFiles('bench/make.py') }}-${{ steps.key.outputs.langs }}-${{ inputs.per_lang }}
+      - if: steps.play.outputs.cache-hit != 'true' || steps.live.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get install -qy espeak-ng >/dev/null
           pip install -q "torch==2.7.1" --index-url https://download.pytorch.org/whl/cpu
           pip install -q "kokoro>=0.9" "misaki[en,ja]" "transformers<5" soundfile scipy numpy
+      - if: steps.play.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -qy espeak-ng >/dev/null
           python -m unidic download >/dev/null
-          python bench/make.py bench/work/scenes "$LANGS" "$PER"
+          python bench/make.py bench/work/play
+      - if: steps.live.outputs.cache-hit != 'true'
+        env: { LANGS: "${{ inputs.langs }}", PER: "${{ inputs.per_lang }}" }
+        run: python bench/make.py bench/work/live "$LANGS" "$PER"
       - env: { ONLY: "${{ inputs.only }}" }
         run: |
-          mkdir picked && ls bench/work/scenes | grep -E "$ONLY" | while read f; do cp "bench/work/scenes/$f" picked/; done; ls -lh picked
+          mkdir picked && ls bench/work/play bench/work/live | grep -E "^(play|live).*\.(wav|json)" | grep -E "$ONLY" | while read f; do cp bench/work/${f%%-*}/"$f" picked/; done; ls -lh picked
       - uses: actions/upload-artifact@v4
         with: { name: scenes, path: picked, retention-days: 7 }
   run:

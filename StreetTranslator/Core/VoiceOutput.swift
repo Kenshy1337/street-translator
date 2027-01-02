@@ -18,6 +18,8 @@ final class VoiceOutput {
     private var generation = 0 // очередь старого движка не должна влиять на новую
     private var version = 0
     private var endsLoud = false
+    /// Когда очередь доиграет по часам: система сообщает об этом с опозданием.
+    private var playsUntil: TimeInterval = 0
 
     init(queue: DispatchQueue) { self.queue = queue }
 
@@ -65,7 +67,8 @@ final class VoiceOutput {
     /// Очередь почти доиграла, а продолжения нет: отдаём остаток и плавно замолкаем.
     private func finishWhenQuiet() {
         let current = version
-        after(max(0.01, backlog - 0.05)) { output in
+        let left = min(backlog, playsUntil - ProcessInfo.processInfo.systemUptime)
+        after(max(0.01, left - 0.08)) { output in
             guard output.version == current, output.jitter.heldSince == nil else { return }
             output.schedule(output.compressor.flush(), startsPhrase: false, endsPhrase: true)
         }
@@ -101,6 +104,7 @@ final class VoiceOutput {
         let duration = Double(voice.count) / GeminiProtocol.outputRate
         let current = generation
         backlog += duration
+        playsUntil = max(playsUntil, ProcessInfo.processInfo.systemUptime) + duration
         player.scheduleBuffer(buffer, completionCallbackType: .dataRendered) { [weak self] _ in
             guard let self else { return }
             self.queue.async {
