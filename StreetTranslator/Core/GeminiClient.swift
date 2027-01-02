@@ -12,6 +12,7 @@ final class GeminiClient {
     private let model: String
     private let targetLanguage: String
     private let voice: String?
+    private let instruction: String?
     private let endpoint: URL
     private let queue = DispatchQueue(label: "gemini.client")
     private let session = URLSession(configuration: .default)
@@ -22,11 +23,13 @@ final class GeminiClient {
     private var pending: [Data] = []
     private let maxPending = 100 // 10 секунд
 
-    init(apiKey: String, model: String, targetLanguage: String, voice: String? = nil, endpoint: URL = GeminiProtocol.endpoint) {
+    init(apiKey: String, model: String, targetLanguage: String, voice: String? = nil, instruction: String? = nil,
+         endpoint: URL = GeminiProtocol.endpoint) {
         self.apiKey = apiKey
         self.model = model
         self.targetLanguage = targetLanguage
         self.voice = voice
+        self.instruction = instruction
         self.endpoint = endpoint
     }
 
@@ -66,7 +69,7 @@ final class GeminiClient {
         socket.resume()
         receive(on: socket)
         do {
-            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice)
+            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice, instruction: instruction)
             onLog?("подключаюсь: \(model), голос \(voice ?? "как у говорящего")")
             socket.send(.string(setup)) { [weak self] error in
                 if let error { self?.fail(socket, error) }

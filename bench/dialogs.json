@@ -1,0 +1,36 @@
+[
+ {"name":"en-trip","lang":"en","voices":{"f":"af_heart","m":"am_michael"},"gap":0.45,"turns":[
+  ["f","I finally finished the report last night, and I was so tired that I fell asleep on the sofa.","Я наконец-то закончила отчёт вчера вечером и так устала, что заснула на диване.",["закончил","устал","уснул|заснул"]],
+  ["m","I told you not to wait for me. I came home late because I missed the last bus.","Я же говорил тебе не ждать меня. Я пришёл домой поздно, потому что опоздал на последний автобус.",["говорил|сказал|просил","пришёл|вернулся|приехал","опоздал|пропустил"]],
+  ["f","I thought you forgot about our trip. I already packed everything and bought the tickets.","Я думала, ты забыл про нашу поездку. Я уже всё собрала и купила билеты.",["думал|подумал|решил","собрал|упаковал","купил"]],
+  ["m","I did not forget. I just wanted to surprise you, so I booked a hotel by the sea.","Я не забыл. Я просто хотел сделать тебе сюрприз, поэтому забронировал отель у моря.",["забыл|забывал","хотел","забронировал|заказал"]],
+  ["f","Really? I am so happy that I said yes to this vacation.","Правда? Я так рада, что согласилась на этот отпуск.",["рад|счастлив","согласился|сказал"]]]},
+ {"name":"en-fast","lang":"en","voices":{"f":"bf_emma","m":"bm_george"},"gap":0.12,"turns":[
+  ["m","Did you see my keys? I left them on the table.","Ты видела мои ключи? Я оставил их на столе.",["оставил|оставлял|положил"]],
+  ["f","No, I was in the kitchen. I did not touch anything.","Нет, я была на кухне. Я ничего не трогала.",["был","трогал"]],
+  ["m","Strange. I checked every pocket twice.","Странно. Я дважды проверил каждый карман.",["проверил|проверял"]],
+  ["f","Wait, I found them! They were under the newspaper.","Подожди, я нашла их! Они были под газетой.",["нашёл"]],
+  ["m","Thank you. I was ready to call a locksmith.","Спасибо. Я был готов вызвать мастера по замкам.",["был|готов"]],
+  ["f","You owe me a coffee. I was late because of you.","С тебя кофе. Я опоздала из-за тебя.",["опоздал"]]]},
+ {"name":"en-noise","lang":"en","voices":{"f":"af_bella","m":"am_fenrir"},"gap":0.5,"noise":"street","turns":[
+  ["f","Excuse me, I got lost. I walked around this square three times.","Извините, я заблудилась. Я обошла эту площадь три раза.",["заблудился|потерялся","обошёл|прошёл|ходил"]],
+  ["m","No problem. I was born here, so I know every street.","Ничего страшного. Я здесь родился, поэтому знаю каждую улицу.",["родился"]],
+  ["f","I wanted to find the old bridge, but I took the wrong turn.","Я хотела найти старый мост, но не туда свернула.",["хотел","свернул|повернул"]],
+  ["m","Go straight and turn left at the bakery. I worked there when I was a student.","Идите прямо и у пекарни поверните налево. Я работал там, когда был студентом.",["работал","студентом"]]]},
+ {"name":"en-music","lang":"en","voices":{"f":"af_nicole","m":"am_puck"},"gap":0.5,"noise":"music","turns":[
+  ["m","Today I decided to cook dinner myself, and I burned the rice.","Сегодня я решил сам приготовить ужин и сжёг рис.",["решил","сжёг|спалил|подгорел"]],
+  ["f","I warned you. I learned to cook only after I moved to another city.","Я тебя предупреждала. Я научилась готовить, только когда переехала в другой город.",["предупреждал|предупредил","научился","переехал"]],
+  ["m","I was sure that it was easy. I even watched a video.","Я был уверен, что это легко. Я даже посмотрел видео.",["уверен|был","посмотрел|смотрел"]],
+  ["f","Next time call me. I would have helped you.","В следующий раз позови меня. Я бы тебе помогла.",["помог"]]]},
+ {"name":"ja-cafe","lang":"ja","voices":{"f":"jf_alpha","m":"jm_kumo"},"gap":0.45,"turns":[
+  ["f","昨日、駅で財布を落としました。本当に困りました。","Вчера я уронила кошелёк на станции. Я очень растерялась.",["уронил|потерял","растерялся|расстроился|волновался"]],
+  ["m","大変でしたね。私も先月、電車に傘を忘れました。","Тяжело вам пришлось. Я тоже в прошлом месяце забыл зонт в поезде.",["забыл|оставил"]],
+  ["f","でも、親切な人が届けてくれました。私はとても嬉しかったです。","Но добрый человек вернул его. Я была очень рада.",["был|рад"]],
+  ["m","それはよかった。私は昨日、遅くまで働いたので疲れました。","Это хорошо. Вчера я работал допоздна, поэтому устал.",["работал","устал"]],
+  ["f","じゃあ、一緒にコーヒーを飲みましょう。ケーキも買いました。","Тогда давайте вместе выпьем кофе. Я и торт купила.",["купил"]]]},
+ {"name":"es-work","lang":"es","voices":{"f":"ef_dora","m":"em_alex"},"gap":0.4,"turns":[
+  ["m","Ayer terminé el proyecto y se lo envié al jefe.","Вчера я закончил проект и отправил его начальнику.",["закончил|завершил","отправил|послал"]],
+  ["f","Yo también trabajé hasta tarde. Llegué a casa a las once.","Я тоже работала допоздна. Я пришла домой в одиннадцать.",["работал","пришёл|приехал|вернулся|добрался"]],
+  ["m","Pensé que ya te habías ido. Vi la luz apagada.","Я думал, ты уже ушла. Я видел, что свет выключен.",["думал|подумал|решил","видел|увидел"]],
+  ["f","No, bajé a buscar un café y me olvidé de encenderla.","Нет, я спустилась за кофе и забыла его включить.",["спустился|пошёл|ходил|вышел","забыл"]]]}
+]

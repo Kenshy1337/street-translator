@@ -8,5 +8,7 @@ let package = Package(
     targets: [
         .target(name: "Core", path: "StreetTranslator/Core"),
         .testTarget(name: "CoreTests", dependencies: ["Core"], path: "Tests/CoreTests"),
+        // Стенд с настоящим Gemini. Без BENCH_DIR и ключа пропускается.
+        .testTarget(name: "BenchTests", dependencies: ["Core"], path: "Tests/BenchTests"),
     ]
 )

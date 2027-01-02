@@ -16,7 +16,7 @@ enum GeminiProtocol {
         case translation(String)
     }
 
-    static func setup(model: String, targetLanguage: String, voice: String? = nil) throws -> String {
+    static func setup(model: String, targetLanguage: String, voice: String? = nil, instruction: String? = nil) throws -> String {
         var generation: [String: Any] = [
             "responseModalities": ["AUDIO"],
             "translationConfig": [
@@ -29,14 +29,14 @@ enum GeminiProtocol {
         if let voice, model.hasPrefix("gemini-4") {
             generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]]
         }
-        return try json([
-            "setup": [
-                "model": "models/\(model)",
-                "generationConfig": generation,
-                "inputAudioTranscription": [String: Any](),
-                "outputAudioTranscription": [String: Any](),
-            ] as [String: Any],
-        ])
+        var setup: [String: Any] = [
+            "model": "models/\(model)",
+            "generationConfig": generation,
+            "inputAudioTranscription": [String: Any](),
+            "outputAudioTranscription": [String: Any](),
+        ]
+        if let instruction { setup["systemInstruction"] = ["parts": [["text": instruction]]] }
+        return try json(["setup": setup])
     }
 
     static func audio(_ pcm: Data) throws -> String {

@@ -1,0 +1,78 @@
+name: Bench
+on:
+  workflow_dispatch:
+    inputs:
+      langs: { default: "ja_jp,en_us,de_de,es_419,fr_fr,ko_kr,cmn_hans_cn,it_it,tr_tr,ka_ge,uk_ua,pl_pl" }
+      per_lang: { default: "2" }
+      only: { description: Часть имени сцены (регулярка), default: "." }
+      variants: { default: "default" }
+      parallel: { default: "2" }
+      dry: { description: Без Gemini, type: boolean, default: false }
+permissions:
+  contents: write
+concurrency: bench
+jobs:
+  scenes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: bench/work/scenes
+          key: scenes-${{ hashFiles('bench/make.py', 'bench/dialogs.json') }}-${{ inputs.langs }}-${{ inputs.per_lang }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        env: { LANGS: "${{ inputs.langs }}", PER: "${{ inputs.per_lang }}" }
+        run: |
+          sudo apt-get install -qy espeak-ng >/dev/null
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "kokoro>=0.9" "misaki[en,ja]" soundfile scipy numpy
+          python -m unidic download >/dev/null
+          python bench/make.py bench/work/scenes "$LANGS" "$PER"
+      - env: { ONLY: "${{ inputs.only }}" }
+        run: |
+          mkdir picked && ls bench/work/scenes | grep -E "$ONLY" | while read f; do cp "bench/work/scenes/$f" picked/; done; ls -lh picked
+      - uses: actions/upload-artifact@v4
+        with: { name: scenes, path: picked, retention-days: 7 }
+  run:
+    needs: scenes
+    if: ${{ !inputs.dry }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: scenes, path: bench/work/scenes }
+      - env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BENCH_VARIANTS: ${{ inputs.variants }}
+          BENCH_PARALLEL: ${{ inputs.parallel }}
+        run: |
+          [ -n "$GEMINI_API_KEY" ] && echo "KEY yes" || { echo "KEY no"; exit 1; }
+          export BENCH_DIR="$PWD/bench/work"
+          swift test --filter BenchTests
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: results, path: bench/work/results, retention-days: 7, if-no-files-found: ignore }
+  score:
+    needs: run
+    if: ${{ !cancelled() && !inputs.dry }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: scenes, path: bench/work/scenes }
+      - uses: actions/download-artifact@v4
+        with: { name: results, path: bench/work/results }
+      - run: |
+          pip install -q faster-whisper praat-parselmouth sacrebleu soundfile numpy
+          python bench/score.py bench/work
+          cat bench/work/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Save to branch
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd bench/work && git init -qb bench-results && git add report.md scores.json results scenes/*.json
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "bench ${{ github.run_id }}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" bench-results
