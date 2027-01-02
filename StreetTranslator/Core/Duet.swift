@@ -257,10 +257,26 @@ struct Duet {
         for (index, word) in session.words.enumerated() where word.startsSentence && word.at >= session.turnWord - 0.01 {
             let lag = word.at - change.start
             if lag > Self.latest { return nil }
-            if lag >= Self.earliest, done >= need || lag > 2.5 { return index }
+            if lag >= Self.earliest, done >= need || lag > 2.5, !isRepeat(speaker, index) { return index }
             done += 1
         }
         return nil
+    }
+
+    /// Второй чуть отстал и начинает с фразы, которую первый только что сказал.
+    private func isRepeat(_ speaker: Speaker, _ index: Int) -> Bool {
+        guard speaker != onAir, handover != nil else { return false }
+        let said = self[onAir].words[..<self[onAir].shown]
+        guard let start = said.lastIndex(where: \.startsSentence) else { return false }
+        // Сравниваем начала слов: окончания различаются родом.
+        func stems(_ words: ArraySlice<Word>) -> [String] {
+            words.map { String($0.text.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(4)) }.filter { !$0.isEmpty }
+        }
+        let words = self[speaker].words[index...]
+        let end = words.dropFirst().firstIndex(where: \.startsSentence) ?? words.endIndex
+        let mine = stems(words[..<end]), theirs = Set(stems(said[start...]))
+        guard !mine.isEmpty else { return false }
+        return Double(mine.filter(theirs.contains).count) / Double(mine.count) >= 0.6
     }
 
     private func boundary(_ speaker: Speaker, _ change: SpeakerTracker.Turn, limit: TimeInterval) -> Boundary {
