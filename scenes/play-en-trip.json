@@ -1,0 +1,65 @@
+{
+ "lang": "en",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 6.112875,
+   "sex": "f",
+   "text": "I finally finished the report last night, and I was so tired that I fell asleep on the sofa.",
+   "ref": "Я наконец-то закончила отчёт вчера вечером и так устала, что заснула на диване.",
+   "words": [
+    "закончил",
+    "устал",
+    "уснул|заснул"
+   ]
+  },
+  {
+   "start": 6.585375,
+   "end": 11.392875,
+   "sex": "m",
+   "text": "I told you not to wait for me. I came home late because I missed the last bus.",
+   "ref": "Я же говорил тебе не ждать меня. Я пришёл домой поздно, потому что опоздал на последний автобус.",
+   "words": [
+    "говорил|сказал|просил",
+    "пришёл|вернулся|приехал",
+    "опоздал|пропустил"
+   ]
+  },
+  {
+   "start": 11.9143125,
+   "end": 16.3085625,
+   "sex": "f",
+   "text": "I thought you forgot about our trip. I already packed everything and bought the tickets.",
+   "ref": "Я думала, ты забыл про нашу поездку. Я уже всё собрала и купила билеты.",
+   "words": [
+    "думал|подумал|решил",
+    "собрал|упаковал",
+    "купил"
+   ]
+  },
+  {
+   "start": 16.808125,
+   "end": 21.7025,
+   "sex": "m",
+   "text": "I did not forget. I just wanted to surprise you, so I booked a hotel by the sea.",
+   "ref": "Я не забыл. Я просто хотел сделать тебе сюрприз, поэтому забронировал отель у моря.",
+   "words": [
+    "забыл|забывал",
+    "хотел",
+    "забронировал|заказал"
+   ]
+  },
+  {
+   "start": 22.103,
+   "end": 25.280375,
+   "sex": "f",
+   "text": "Really? I am so happy that I said yes to this vacation.",
+   "ref": "Правда? Я так рада, что согласилась на этот отпуск.",
+   "words": [
+    "рад|счастлив",
+    "согласился|сказал"
+   ]
+  }
+ ]
+}

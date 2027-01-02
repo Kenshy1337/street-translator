@@ -1,0 +1,54 @@
+{
+ "lang": "fr_fr",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 7.5074375,
+   "sex": "f",
+   "text": "Tous les noms, suivis du mot Sie qui signifie vous, commencent toujours par une majuscule, même au milieu d’une phrase.",
+   "ref": "Все существительные, а также слово Sie, означающее Вы, всегда пишутся с большой буквы даже в середине предложения.",
+   "words": []
+  },
+  {
+   "start": 8.0324375,
+   "end": 11.796125,
+   "sex": "m",
+   "text": "Le chocolat chaud est conforme aux normes belges. Les jus de fruits sont chers mais excellents.",
+   "ref": "Горячий шоколад отвечает стандартам Бельгии. Хотя фруктовые соки стоят дорого, они имеют превосходное качество.",
+   "words": []
+  },
+  {
+   "start": 12.3755625,
+   "end": 16.252625,
+   "sex": "f",
+   "text": "Rolando Mendoza tira avec son fusil M16 sur les touristes.",
+   "ref": "Роландо Мендоса выстреливал из своей винтовки М16 в туристов.",
+   "words": []
+  },
+  {
+   "start": 16.80775,
+   "end": 23.3015625,
+   "sex": "m",
+   "text": "Des éléments comme le calcium et le potassium sont considérés comme des métaux. Bien sûr, il y a aussi des métaux comme l’argent et l’or.",
+   "ref": "Такие элементы, как кальций и калий, считаются металлами. Конечно, также есть такие металлы, как серебро и золото.",
+   "words": []
+  },
+  {
+   "start": 23.7465625,
+   "end": 27.22725,
+   "sex": "f",
+   "text": "Une bombe a explosé devant le bureau du gouverneur général.",
+   "ref": "Одна из бомб взорвалась возле офиса генерал-губернатора.",
+   "words": []
+  },
+  {
+   "start": 27.68725,
+   "end": 34.6891875,
+   "sex": "m",
+   "text": "La plupart des petites îles sont des nations indépendantes, ou associées à la France, et sont connues pour être des stations balnéaires de luxe.",
+   "ref": "Почти все более мелкие острова являются независимыми государствами или ассоциированы с Францией и известны как шикарные пляжные курорты.",
+   "words": []
+  }
+ ]
+}

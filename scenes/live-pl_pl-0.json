@@ -1,0 +1,54 @@
+{
+ "lang": "pl_pl",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 6.799125,
+   "sex": "f",
+   "text": "Przyjęto poglądy Arystotelesa we wszystkich kwestiach naukowych, również w psychologii.",
+   "ref": "Во всех научных вопросах, включая психологию, были приняты взгляды Аристотеля.",
+   "words": []
+  },
+  {
+   "start": 7.324125,
+   "end": 11.1049375,
+   "sex": "m",
+   "text": "Tak więc kiedy pojawił się ołówek, stał się dobrym przyjacielem wielu osób.",
+   "ref": "Таким образом, карандаш стал хорошим другом для многих людей, когда появился.",
+   "words": []
+  },
+  {
+   "start": 11.684375,
+   "end": 16.99275,
+   "sex": "f",
+   "text": "Najlepsze widoki Hongkongu oferuje nabrzeże Koulun naprzeciwko miasta.",
+   "ref": "Чтобыу видеть самые живописные места Гонконга, следует покинуть остров и направиться на побережье полуострова Цзюлун, что находится напротив.",
+   "words": []
+  },
+  {
+   "start": 17.547875,
+   "end": 22.2064375,
+   "sex": "m",
+   "text": "Springboks przełamali złą passę pięciu przegranych.",
+   "ref": "Для \"Спрингбокс\" это прервало пятиматчевую серию поражений.",
+   "words": []
+  },
+  {
+   "start": 22.6514375,
+   "end": 29.4995625,
+   "sex": "f",
+   "text": "Terytorium Hongkongu bierze swą nazwę od wyspy Hongkong, która stanowi najważniejszą atrakcję dla wielu turystów.",
+   "ref": "Территория Гонконга была названа в честь острова Гонконг, места, которое многие туристы считают главным объектом  своего внимания.",
+   "words": []
+  },
+  {
+   "start": 29.9595625,
+   "end": 36.769375,
+   "sex": "m",
+   "text": "Przed pojawieniem się oddziałów wojskowych Haiti nie doświadczyło problemów związanych z tą chorobą od czasów XIX stulecia.",
+   "ref": "До прибытия войск государство Гаити не сталкивалось с проблемами, касающимися данного заболевания, с начала 19 века.",
+   "words": []
+  }
+ ]
+}
