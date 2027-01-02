@@ -17,11 +17,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - id: key
+        env: { LANGS: "${{ inputs.langs }}" }
+        run: echo "langs=${LANGS//,/+}" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
         with:
           path: bench/work/scenes
-          key: scenes-${{ hashFiles('bench/make.py', 'bench/dialogs.json') }}-${{ inputs.langs }}-${{ inputs.per_lang }}
+          key: scenes-${{ hashFiles('bench/make.py', 'bench/dialogs.json') }}-${{ steps.key.outputs.langs }}-${{ inputs.per_lang }}
       - if: steps.cache.outputs.cache-hit != 'true'
         env: { LANGS: "${{ inputs.langs }}", PER: "${{ inputs.per_lang }}" }
         run: |
@@ -57,7 +60,7 @@ jobs:
         with: { name: results, path: bench/work/results, retention-days: 7, if-no-files-found: ignore }
   score:
     needs: run
-    if: ${{ !cancelled() && !inputs.dry }}
+    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
