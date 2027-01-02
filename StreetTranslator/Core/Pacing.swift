@@ -6,8 +6,9 @@ enum PlaybackPacer {
 
     /// `isHurrying` — следующая реплика уже ждёт.
     static func rate(backlog: TimeInterval, isHurrying: Bool = false) -> Float {
-        let progress = Float(max(0, min(1, (backlog - 0.6) / 2)))
-        return isHurrying ? 1.2 + progress * 0.25 : 1 + progress * (maxRate - 1)
+        // Без запаса не ускоряем: очередь опустеет раньше, чем придёт следующий кусок.
+        let progress = Float(max(0, min(1, isHurrying ? (backlog - 0.35) / 0.8 : (backlog - 0.6) / 2)))
+        return 1 + progress * ((isHurrying ? 1.45 : maxRate) - 1)
     }
 }
 

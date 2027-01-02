@@ -37,7 +37,7 @@ struct TurnQueue {
     mutating func advance(at time: TimeInterval, silence: TimeInterval, isSentenceOver: Bool) -> Bool {
         guard turns.count > 1, let ended = turns[0].ended else { return false }
         let isDone = turns[0].spoke
-            ? silence > 1.2 || (isSentenceOver && silence > 0.3 && time - ended > 1.2)
+            ? silence > 1.8 || (isSentenceOver && silence > 0.3 && time - ended > 1.2)
             : time - ended > 3.5 // переводить было нечего
         if isDone { turns.removeFirst() }
         return isDone

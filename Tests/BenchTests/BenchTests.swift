@@ -10,6 +10,7 @@ final class BenchTests: XCTestCase {
         var voice: String?
         var instruction: String?
         var choice: VoiceChoice?
+        var tailSpeed = 3
     }
 
     private static let variants = [
@@ -23,6 +24,7 @@ final class BenchTests: XCTestCase {
         // Как в приложении: женщины и мужчины в отдельных сеансах.
         Variant(name: "mirror", choice: .mirror),
         Variant(name: "pair", choice: .pair),
+        Variant(name: "slowtail", choice: .mirror, tailSpeed: 1),
     ]
 
     private struct Moment: Codable { let time: Double; let kind: String; let text: String }
@@ -84,6 +86,8 @@ final class BenchTests: XCTestCase {
         let clients = variant.choice.map { GeminiClient.clients(apiKey: key, model: model, targetLanguage: "ru", voice: $0) }
             ?? [GeminiClient(apiKey: key, model: model, targetLanguage: "ru", voice: variant.voice, instruction: variant.instruction)]
         let line = try TranslationLine(source: .phone, clients: clients, queue: DispatchQueue(label: "bench"), log: log)
+
+        line.tailSpeed = variant.tailSpeed
 
         let start = ProcessInfo.processInfo.systemUptime
         let lock = NSLock()

@@ -16,7 +16,10 @@ final class TranslationLine {
         let output: VoiceOutput
         let track: SessionLog.Track
         var lastVoice: TimeInterval = -.infinity
-        var isSentenceOver = false
+        /// Сколько предложений услышано и сколько переведено: так видно, что реплика договорена.
+        var originalSentences = 0
+        var translatedSentences = 0
+        var endsSentence = false
         var isDead = false
         /// Сколько тихих кусочков послали после того, как заговорил другой. nil — досылать нечего.
         var tail: Int?
@@ -45,6 +48,9 @@ final class TranslationLine {
     private(set) var cost = CostMeter()
     var isSpeech: Bool { gate.isOpen }
     var volume: Float = 1
+    /// Во сколько раз быстрее реального времени досылаем тишину, когда человек договорил:
+    /// Gemini отмеряет время по входящему звуку, поэтому и перевод закончит раньше.
+    var tailSpeed = 3
     var minLevelDb: Float {
         get { gate.minLevelDb }
         set { gate.minLevelDb = newValue }
@@ -207,6 +213,7 @@ final class TranslationLine {
         let index = voices[speaker].isDead ? 1 - speaker : speaker
         turns.began(index, at: now)
         if index != listening {
+            voices[index].originalSentences = 0
             voices[listening].tail = 0
             listening = index
             note("говорит \(index == 0 ? "женщина" : "мужчина")")
@@ -222,8 +229,8 @@ final class TranslationLine {
             if (sent >= gate.minTailChunks && !voice.isTranslating(at: now)) || sent >= gate.maxTailChunks {
                 voice.tail = nil
             } else {
-                voice.tail = sent + 1
-                voice.client.send([SpeechGate.hush(bytes: Self.chunkSize * 2)])
+                voice.tail = sent + tailSpeed
+                voice.client.send([Data](repeating: SpeechGate.hush(bytes: Self.chunkSize * 2), count: tailSpeed))
             }
         }
     }
@@ -239,6 +246,7 @@ final class TranslationLine {
             note("язык речи: \(code)", index)
         case .original(let text):
             note("ОРИГИНАЛ: \(text)", index)
+            voices[index].originalSentences += Self.sentences(in: text)
             onOriginal?(Self.join(text, from: index, after: &originalFrom))
         case .translation(let text):
             note("ПЕРЕВОД: \(text)", index)
@@ -258,9 +266,15 @@ final class TranslationLine {
         delivery.textArrived(at: now)
         let voice = voices[index]
         voice.lastVoice = now
-        voice.isSentenceOver = text.last.map { ".!?…。！？".contains($0) } ?? false
+        voice.translatedSentences += Self.sentences(in: text)
+        voice.endsSentence = text.last.map(Self.stops.contains) ?? false
         guard isOnFloor(index) else { return voice.waitingText += text }
         show(text, index)
+    }
+
+    private static let stops = Set(".!?…。！？")
+    private static func sentences(in text: String) -> Int {
+        zip(text, text.dropFirst() + " ").filter { stops.contains($0) && !stops.contains($1) }.count
     }
 
     private func show(_ text: String, _ index: Int) {
@@ -304,7 +318,9 @@ final class TranslationLine {
         let speaking = voices[floor]
         speaking.output.isHurrying = turns.isHurrying
         let silence = speaking.output.remaining > 0.02 ? 0 : now - speaking.lastVoice
-        guard turns.advance(at: now, silence: silence, isSentenceOver: speaking.isSentenceOver), let index = turns.floor else { return }
+        let isSentenceOver = speaking.endsSentence && speaking.translatedSentences >= speaking.originalSentences
+        guard turns.advance(at: now, silence: silence, isSentenceOver: isSentenceOver), let index = turns.floor else { return }
+        speaking.translatedSentences = 0
 
         let next = voices[index]
         next.output.isHurrying = turns.isHurrying

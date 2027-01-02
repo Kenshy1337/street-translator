@@ -248,7 +248,7 @@ final class SpeakerTests: XCTestCase {
         XCTAssertEqual(turns.floor, 0)
         turns.spoke()
         XCTAssertFalse(turns.advance(at: 3.5, silence: 0.4, isSentenceOver: true), "ещё может прийти следующее предложение")
-        XCTAssertFalse(turns.advance(at: 5, silence: 0.4, isSentenceOver: false), "пауза посреди фразы")
+        XCTAssertFalse(turns.advance(at: 5, silence: 1.3, isSentenceOver: false), "пауза посреди фразы")
         XCTAssertTrue(turns.advance(at: 5, silence: 0.4, isSentenceOver: true))
         XCTAssertEqual(turns.floor, 1)
         XCTAssertFalse(turns.advance(at: 60, silence: 60, isSentenceOver: true), "никто не ждёт")
