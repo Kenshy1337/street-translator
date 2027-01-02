@@ -196,6 +196,8 @@ final class SpeakerTests: XCTestCase {
         XCTAssertEqual(turns[2].start, 5.9, accuracy: 0.15)
     }
 
+    private static let phrases = ["дом стоит", "кот спит", "лес шумит", "мяч летит", "снег идёт"]
+
     /// Оба переводчика говорят одно и то же: женский знаком «плюс», мужской «минус».
     /// Фразы длиной `length` секунд, между ними пауза 0,2 с. Текст приходит раньше звука.
     private func feed(_ duet: inout Duet, sentences: [Double], turns: [SpeakerTracker.Turn], manDelay: Double = 0,
@@ -212,7 +214,7 @@ final class SpeakerTests: XCTestCase {
             for speaker in Speaker.allCases {
                 let delay = speaker == .man ? manDelay : 0
                 for (i, start) in sentences.enumerated() where start + delay - 0.5 >= time && start + delay - 0.5 < time + 0.25 {
-                    add(duet.translation(" Фраза\(i)\(speaker.label) конец.", speaker))
+                    add(duet.translation(" \(Self.phrases[i])\(speaker.label).", speaker))
                 }
                 // Приходит с опозданием до 0,1 с, как по сети.
                 let late = Double((step * 7 + speaker.rawValue * 3) % 5) * 0.025
@@ -232,7 +234,7 @@ final class SpeakerTests: XCTestCase {
             let output = feed(&duet, sentences: [2, 3.5, 5, 6.5, 8],
                               turns: [.init(speaker: .woman, start: 0.5), .init(speaker: .man, start: 3.5), .init(speaker: .woman, start: 6.5)],
                               manDelay: manDelay, original: [2, 3.4, 5, 6.4, 8])
-            XCTAssertEqual(output.text, " Фраза0ж конец. Фраза1ж конец.\nФраза2м конец. Фраза3м конец.\nФраза4ж конец.")
+            XCTAssertEqual(output.text, " дом стоитж. кот спитж.\nлес шумитм. мяч летитм.\nснег идётж.")
             let signs = output.samples.filter { abs($0) > 0.1 }.map { $0 > 0 }
             XCTAssertEqual(zip(signs, signs.dropFirst()).filter { $0 != $1 }.count, 2, "голос сменился ровно дважды")
             XCTAssertEqual(Double(signs.count) / 24_000, 6.5, accuracy: 0.1, "ничего не потеряно и не повторено")

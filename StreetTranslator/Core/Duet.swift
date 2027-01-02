@@ -275,7 +275,8 @@ struct Duet {
         let words = self[speaker].words[index...]
         let end = words.dropFirst().firstIndex(where: \.startsSentence) ?? words.endIndex
         let mine = stems(words[..<end]), theirs = Set(stems(said[start...]))
-        guard !mine.isEmpty else { return false }
+        // Одно слово не в счёт: «спасибо» в ответ на «спасибо» — не повтор.
+        guard mine.count >= 2 else { return false }
         return Double(mine.filter(theirs.contains).count) / Double(mine.count) >= 0.6
     }
 
