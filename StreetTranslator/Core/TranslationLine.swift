@@ -210,13 +210,14 @@ final class TranslationLine {
     }
 
     private func schedule(_ samples: [Float], startsPhrase: Bool, endsPhrase: Bool = false) {
-        guard !samples.isEmpty, player.engine?.isRunning == true,
-              let buffer = AVAudioPCMBuffer(pcmFormat: Self.voiceFormat, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
-
+        guard player.engine?.isRunning == true else { return }
         // Людей рядом переводим так же громко, как они говорят; видео — чуть громче оригинала.
         let now = ProcessInfo.processInfo.systemUptime
         let gain = (source == .around ? loudness.gain(at: now) : 1.2) * volume
         var voice = limiter.process(samples, gain: gain)
+        if endsPhrase { voice += limiter.flush(gain: gain) }
+        guard !voice.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: Self.voiceFormat, frameCapacity: AVAudioFrameCount(voice.count)) else { return }
         // Три миллисекунды плавного входа и выхода, чтобы не щёлкало.
         let fade = min(72, voice.count / 2)
         for i in 0..<fade {

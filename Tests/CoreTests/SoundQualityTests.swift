@@ -64,7 +64,7 @@ final class SoundQualityTests: XCTestCase {
     func testLimiterKeepsNormalVoiceExact() {
         var limiter = Limiter()
         let source = tone(4800)
-        XCTAssertEqual(limiter.process(source, gain: 1), source)
+        XCTAssertEqual(limiter.process(Array(source[..<2000]), gain: 1) + limiter.process(Array(source[2000...]), gain: 1) + limiter.flush(gain: 1), source)
     }
 
     func testVolumeChangesSmoothly() {
