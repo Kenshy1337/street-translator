@@ -79,7 +79,7 @@ public struct PhraseFeeder {
             let text = words[index].text
             // Точка в самом конце черновика часто исчезает со следующим словом.
             if Self.endsSentence(text), index < final.count || index + 1 < words.count { return index + 1 }
-            guard index + 2 < words.count else { return nil }
+            guard index + 2 < words.count else { continue }
             if let last = text.last, ",;:—–".contains(last) {
                 if count >= clauseWords { return index + 1 }
                 if count >= 4 { comma = index + 1 }
