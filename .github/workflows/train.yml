@@ -1,0 +1,19 @@
+name: Train
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          pip install -q "torch==2.7.1" --index-url https://download.pytorch.org/whl/cpu
+          pip install -q soundfile scipy numpy
+          mkdir /tmp/w && python bench/train_voice.py /tmp/w/SpeakerWeights.swift
+          cd /tmp/w && git init -qb voice-weights && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm weights
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" voice-weights
