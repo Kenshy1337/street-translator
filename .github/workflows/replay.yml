@@ -1,0 +1,27 @@
+name: Replay
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: recordings, path: rec }
+      - run: |
+          which ffmpeg >/dev/null || { sudo apt-get update -q >/dev/null; sudo apt-get install -qy ffmpeg >/dev/null; }
+          for f in rec/records/*.m4a; do ffmpeg -v error -i "$f" -f s16le -ar 24000 -ac 1 "${f%.m4a}.s16"; done
+          for f in rec/scenes/*.m4a; do ffmpeg -v error -i "$f" -f s16le -ar 16000 -ac 1 "${f%.m4a}.s16"; ffmpeg -v error -i "$f" -ar 16000 -ac 1 "${f%.m4a}.wav"; done
+          C=StreetTranslator/Core
+          docker run --rm -v "$PWD:/w" -w /w swift:6.0 bash -c "swiftc -O -o /tmp/replay $C/Duet.swift $C/SpeakerTracker.swift $C/SpeakerMeter.swift $C/SpeakerWeights.swift $C/PCM.swift $C/GeminiProtocol.swift bench/replay/main.swift && /tmp/replay rec/records rec/scenes work/results womanB manB"
+          mkdir -p out && sudo mv work/results out/ && cp -r rec/scenes out/scenes && rm -f out/scenes/*.s16 out/scenes/*.m4a
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          save() { cd out; rm -rf .git; git init -qb replay-results; git add results scenes/*.json $1; git -c user.name=ci -c user.email=ci@localhost commit -qm "replay $1"; git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" replay-results; cd ..; }
+          sudo chown -R "$USER" out; save ""
+          pip install -q faster-whisper praat-parselmouth sacrebleu soundfile numpy scipy
+          python bench/score.py out
+          save "report.md scores.json"
