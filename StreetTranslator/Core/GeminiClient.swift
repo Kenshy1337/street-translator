@@ -2,13 +2,15 @@ import Foundation
 
 /// Чьим голосом звучит перевод.
 enum VoiceChoice: Equatable {
-    /// Подражает говорящим, женщины и мужчины отдельно.
-    case mirror
+    /// Подражает говорящему.
+    case natural
+    /// Женщины и мужчины отдельно: голос и род совпадают, но Gemini слышит разговор по частям и ошибается чаще.
+    case split
     /// Один голос на всех.
     case single(String)
 
     init(name: String) {
-        self = name.isEmpty ? .mirror : .single(name)
+        self = name.isEmpty ? .natural : name == "split" ? .split : .single(name)
     }
 }
 
@@ -16,7 +18,9 @@ extension GeminiClient {
     /// Сеансы для одной линии перевода: один или два, сначала женский.
     static func clients(apiKey: String, model: String, targetLanguage: String, voice: VoiceChoice,
                         instruction: (Speaker) -> String? = { $0.instruction }) -> [GeminiClient] {
-        if case .single(let name) = voice {
+        guard voice == .split else {
+            var name: String?
+            if case .single(let chosen) = voice { name = chosen }
             return [GeminiClient(apiKey: apiKey, model: model, targetLanguage: targetLanguage, voice: name)]
         }
         return Speaker.allCases.map {

@@ -84,10 +84,17 @@ final class SoundQualityTests: XCTestCase {
         for i in 0..<300 {
             seed = seed &* 1_664_525 &+ 1_013_904_223
             let time = Double(i) * 0.1 + Double(seed >> 16) / 65_535 * 0.09
-            if started, playedUntil < time { gaps += 1; if prebuffer { jitter.ranDry(at: playedUntil, midWord: true) } }
-            let isPlaying = playedUntil > time
+            if started, playedUntil < time { gaps += 1 }
             let chunk = [Float](repeating: 0.1, count: 2400)
-            let ready = prebuffer ? jitter.push(chunk, isPlaying: isPlaying, at: time) : chunk
+            var ready = chunk
+            if prebuffer {
+                if let until = jitter.heldUntil, until < time {
+                    // В приложении это делает таймер.
+                    playedUntil = until + Double(jitter.release().count) / 24_000
+                    started = true
+                }
+                ready = jitter.push(chunk, playsUntil: playedUntil, endsLoud: started, lead: 0, at: time)
+            }
             guard !ready.isEmpty else { continue }
             started = true
             playedUntil = max(playedUntil, time) + Double(ready.count) / 24_000

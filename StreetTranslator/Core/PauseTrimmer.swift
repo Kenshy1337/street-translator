@@ -14,7 +14,8 @@ struct PauseTrimmer {
     private var skipped: [[Float]] = []
 
     /// `isIdle` — в наушниках сейчас тихо, то есть пауза уже случилась сама.
-    mutating func process(_ samples: [Float], isIdle: Bool) -> [Float] {
+    /// `canShorten` — запаса хватает. Иначе паузу не трогаем: срезав её, останемся без запаса посреди слова.
+    mutating func process(_ samples: [Float], isIdle: Bool, canShorten: Bool = true) -> [Float] {
         var output: [Float] = []
         output.reserveCapacity(samples.count)
         for start in stride(from: 0, to: samples.count, by: Self.frame) {
@@ -24,8 +25,10 @@ struct PauseTrimmer {
                 skipped.removeAll(keepingCapacity: true)
                 quietFrames = 0
                 output += piece
-            } else if quietFrames < maxPauseFrames, !(isIdle && output.isEmpty) {
-                quietFrames += 1
+            } else if quietFrames < maxPauseFrames || !canShorten, !(isIdle && output.isEmpty) {
+                skipped.forEach { output += $0 }
+                skipped.removeAll(keepingCapacity: true)
+                quietFrames = min(quietFrames, maxPauseFrames) + 1
                 output += piece
             } else {
                 skipped.append(piece)

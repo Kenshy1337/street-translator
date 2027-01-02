@@ -21,14 +21,14 @@ final class BenchTests: XCTestCase {
         masculine forms for a man's voice.
         """),
         Variant(name: "fixed", voice: "Kore"),
-        // Как в приложении: женщины и мужчины в отдельных сеансах.
-        Variant(name: "mirror", choice: .mirror),
+        // Женщины и мужчины в отдельных сеансах.
+        Variant(name: "split", choice: .split),
         // Подбор подсказки.
-        Variant(name: "none", choice: .mirror, hint: { _ in nil }),
-        Variant(name: "russian", choice: .mirror, hint: {
+        Variant(name: "none", choice: .split, hint: { _ in nil }),
+        Variant(name: "russian", choice: .split, hint: {
             $0 == .woman ? "Говорит женщина. О себе она говорит в женском роде." : "Говорит мужчина. О себе он говорит в мужском роде."
         }),
-        Variant(name: "anylang", choice: .mirror, hint: {
+        Variant(name: "anylang", choice: .split, hint: {
             let (who, forms) = $0 == .woman ? ("a woman", "feminine") : ("a man", "masculine")
             return """
             Translate into Russian. The speech can be in any language: recognize the language only from the audio. \

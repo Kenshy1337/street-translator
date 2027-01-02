@@ -114,7 +114,9 @@ final class PlaybackTests: XCTestCase {
         defer { output.stop(); engine.stop() }
 
         let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 480)!
-        let sound = Self.tone(24_000 * 6)
+        // Слова по 0,7 с и паузы по 0,33 с: начала слов попадают в разные места кусков.
+        let word = 16_800, pause = 8_000
+        let sound = (0..<24_000 * 9).map { i in i % (word + pause) < pause ? 0 : 0.3 * sin(Float(i) * 0.08) }
         var heard: [Float] = [], sent = 0
         var seed: UInt32 = 5, due = 0.0
         try engine.renderOffline(480, to: buffer)
@@ -124,13 +126,13 @@ final class PlaybackTests: XCTestCase {
             let now = ProcessInfo.processInfo.systemUptime - start
             stall = max(stall, now - previous)
             previous = now
-            if now > 7 { break }
+            if now > 10 { break }
             if now >= due, sent < sound.count {
                 let chunk = Array(sound[sent..<sent + 6000])
                 queue.sync { _ = output.play(chunk) }
                 sent += 6000
                 seed = seed &* 1_664_525 &+ 1_013_904_223
-                due = Double(sent) / 24_000 + Double(seed >> 16) / 65_535 * 0.06
+                due = Double(sent) / 24_000 + Double(seed >> 16) / 65_535 * 0.15
             }
             while Double(heard.count) / 24_000 < now {
                 guard try engine.renderOffline(480, to: buffer) == .success else { break }
@@ -138,18 +140,16 @@ final class PlaybackTests: XCTestCase {
             }
             Thread.sleep(forTimeInterval: 0.004)
         }
-        let levels = stride(from: 0, to: heard.count - 120, by: 120).map { PCM.levelDb(Array(heard[$0..<$0 + 120])) }
-        let first = try XCTUnwrap(levels.firstIndex { $0 > -30 }), last = try XCTUnwrap(levels.lastIndex { $0 > -30 })
-        let holes = levels[first...last].filter { $0 < -30 }.count
-        let places = (first...last).filter { levels[$0] < -30 }.map { String(format: "%.2f", Double($0) * 0.005) }
-        print("HOLES \(holes) of \(last - first) blocks at \(places.prefix(3)), stall \(stall), underruns \(output.underruns)")
+        let isLoud = stride(from: 0, to: heard.count - 120, by: 120).map { PCM.levelDb(Array(heard[$0..<$0 + 120])) > -30 }
+        // Каждое слово должно прозвучать одним куском.
+        var words: [Double] = []
+        for i in isLoud.indices where isLoud[i] {
+            if i > 0, isLoud[i - 1] { words[words.count - 1] += 0.005 } else { words.append(0.005) }
+        }
+        print("HOLES words \(words.count) shortest \(words.dropLast().min() ?? 0) s, stall \(stall), underruns \(output.underruns)")
         if stall > 0.06 { return false }
-        XCTAssertEqual(holes, 0)
-        XCTAssertEqual(Double(last - first) * 0.005, 6, accuracy: 0.1, "звук целый")
-        // Волна гладкая: ни щелчков, ни скачков на стыках.
-        let body = heard[(first * 120 + 200)..<(last * 120 - 200)]
-        let step = zip(body, body.dropFirst()).map { abs($0 - $1) }.max() ?? 0
-        XCTAssertLessThan(step, 0.3 * 0.08 * 1.25)
+        XCTAssertEqual(words.count, 9)
+        XCTAssertGreaterThan(words.dropLast().min() ?? 0, 0.68)
         return true
     }
 

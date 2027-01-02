@@ -3,11 +3,12 @@ import AVFoundation
 /// Один голос в наушниках: убирает лишние паузы, догоняет, держит запас и ровную громкость.
 /// Вызывать только на `queue`.
 final class VoiceOutput {
-    private(set) var backlog: TimeInterval = 0
     private(set) var underruns = 0
-    /// Сколько ещё звучать. По часам: система сообщает о конце с опозданием.
-    var remaining: TimeInterval { jitter.heldSince != nil ? jitter.target : max(0, min(backlog, playsUntil - ProcessInfo.processInfo.systemUptime)) }
     var reserve: TimeInterval { jitter.target }
+    /// Сколько ещё звучать очереди. Считаем по часам: система сообщает о конце с опозданием.
+    var remaining: TimeInterval { jitter.heldUntil != nil ? jitter.target : max(0, playsUntil - ProcessInfo.processInfo.systemUptime) }
+    /// Сколько ещё звучать речи, без тишины после неё.
+    var speaking: TimeInterval { jitter.heldUntil != nil ? jitter.target : max(0, speaksUntil - ProcessInfo.processInfo.systemUptime) }
     var gain: () -> Float = { 1 }
     var isHurrying = false
     var onPlayed: (([Float]) -> Void)?
@@ -18,11 +19,11 @@ final class VoiceOutput {
     private var compressor = TimeCompressor()
     private var jitter = JitterBuffer()
     private var limiter = Limiter()
-    private var generation = 0 // очередь старого движка не должна влиять на новую
+    private var generation = 0 // таймеры старого движка не должны влиять на новый
     private var version = 0
     private var endsLoud = false
-    /// Когда очередь доиграет по часам: система сообщает об этом с опозданием.
     private var playsUntil: TimeInterval = 0
+    private var speaksUntil: TimeInterval = 0
 
     init(queue: DispatchQueue) { self.queue = queue }
 
@@ -30,7 +31,9 @@ final class VoiceOutput {
     func attach(to engine: AVAudioEngine) {
         player = AVAudioPlayerNode()
         generation += 1
-        backlog = 0
+        playsUntil = 0
+        speaksUntil = 0
+        _ = jitter.release()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: TranslationLine.voiceFormat)
     }
@@ -47,20 +50,24 @@ final class VoiceOutput {
     func play(_ samples: [Float]) -> Bool {
         guard player.engine?.isRunning == true else { return false }
         let now = ProcessInfo.processInfo.systemUptime
-        let isPlaying = backlog > 0.005
-        let trimmed = trimmer.process(samples, isIdle: !isPlaying && jitter.heldSince == nil)
+        let isPlaying = playsUntil > now, backlog = max(0, playsUntil - now)
+        let isIdle = !isPlaying && jitter.heldUntil == nil
+        let trimmed = trimmer.process(samples, isIdle: isIdle, canShorten: backlog > jitter.target + 0.1)
         guard !trimmed.isEmpty else { return false }
 
+        let lead = isIdle ? Double(samples.count - trimmed.count) / GeminiProtocol.outputRate : 0
         // Кусок по 250 мс — обычный ход, больше — накопилось, пока говорил другой.
         let incoming = max(0, Double(trimmed.count) / GeminiProtocol.outputRate - 0.3)
         let fitted = compressor.process(trimmed, rate: PlaybackPacer.rate(backlog: backlog + incoming, isHurrying: isHurrying))
-        schedule(jitter.push(fitted, isPlaying: isPlaying, at: now), startsPhrase: !isPlaying)
+        let wasHolding = jitter.heldUntil != nil
+        schedule(jitter.push(fitted, playsUntil: playsUntil, endsLoud: endsLoud, lead: min(lead, 0.3), at: now), startsPhrase: !isPlaying)
         underruns = jitter.underruns
         version += 1
-        if let since = jitter.heldSince {
-            after(max(0, jitter.target - (now - since))) { output in
-                guard output.jitter.heldSince == since else { return }
-                output.schedule(output.jitter.release(), startsPhrase: output.backlog <= 0.005)
+        if let until = jitter.heldUntil {
+            guard !wasHolding else { return true }
+            after(until - now) { output in
+                guard output.jitter.heldUntil == until else { return }
+                output.schedule(output.jitter.release(), startsPhrase: true)
                 output.finishWhenQuiet()
             }
         } else {
@@ -73,7 +80,7 @@ final class VoiceOutput {
     private func finishWhenQuiet() {
         let current = version
         after(max(0.01, remaining - 0.08)) { output in
-            guard output.version == current, output.jitter.heldSince == nil else { return }
+            guard output.version == current, output.jitter.heldUntil == nil else { return }
             output.schedule(output.compressor.flush(), startsPhrase: false, endsPhrase: true)
         }
     }
@@ -105,17 +112,8 @@ final class VoiceOutput {
         endsLoud = !endsPhrase && PCM.levelDb(Array(voice.suffix(240))) > -40
         onPlayed?(voice)
 
-        let duration = Double(voice.count) / GeminiProtocol.outputRate
-        let current = generation
-        backlog += duration
-        playsUntil = max(playsUntil, ProcessInfo.processInfo.systemUptime) + duration
-        player.scheduleBuffer(buffer, completionCallbackType: .dataRendered) { [weak self] _ in
-            guard let self else { return }
-            self.queue.async {
-                guard self.generation == current else { return }
-                self.backlog = max(0, self.backlog - duration)
-                if self.backlog <= 0.005 { self.jitter.ranDry(at: ProcessInfo.processInfo.systemUptime, midWord: self.endsLoud) }
-            }
-        }
+        playsUntil = max(playsUntil, ProcessInfo.processInfo.systemUptime) + Double(voice.count) / GeminiProtocol.outputRate
+        if PCM.levelDb(voice) > -50 { speaksUntil = playsUntil }
+        player.scheduleBuffer(buffer)
     }
 }

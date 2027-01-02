@@ -33,7 +33,7 @@ final class TranslationLine {
             self.track = track
         }
 
-        func isTranslating(at now: TimeInterval) -> Bool { output.remaining > 0.1 || now - lastVoice < 1.5 }
+        func isTranslating(at now: TimeInterval) -> Bool { output.speaking > 0.1 || now - lastVoice < 1.5 }
     }
 
     let source: SoundSource
@@ -299,7 +299,7 @@ final class TranslationLine {
         if level > -50 { voice.lastVoice = now }
         if let log {
             log.audio(source, voice.track, samples)
-            if level > -50 { note(String(format: "звук Gemini %d мс, %.0f дБ, в очереди %.2f с", samples.count / 24, level, voice.output.backlog), index) }
+            if level > -50 { note(String(format: "звук Gemini %d мс, %.0f дБ, в очереди %.2f с", samples.count / 24, level, voice.output.remaining), index) }
         }
         guard systemVoice == nil else { return }
         if isOnFloor(index) {
@@ -316,7 +316,7 @@ final class TranslationLine {
         guard voices.count == 2, let floor = turns.floor else { return }
         let speaking = voices[floor]
         speaking.output.isHurrying = turns.isHurrying
-        let silence = speaking.output.remaining > 0.02 ? 0 : now - speaking.lastVoice
+        let silence = speaking.output.speaking > 0.02 ? 0 : now - speaking.lastVoice
         let isSentenceOver = speaking.endsSentence && speaking.translatedSentences >= speaking.originalSentences
         guard turns.advance(at: now, silence: silence, isSentenceOver: isSentenceOver), let index = turns.floor else { return }
         speaking.translatedSentences = 0
@@ -332,7 +332,7 @@ final class TranslationLine {
 
     private func play(_ samples: [Float], _ voice: Voice) {
         let now = ProcessInfo.processInfo.systemUptime
-        let queued = voice.output.backlog > 0.005 ? voice.output.backlog : voice.output.reserve
+        let queued = max(voice.output.remaining, voice.output.reserve)
         let before = voice.output.underruns
         guard voice.output.play(samples) else { return }
         turns.spoke()
