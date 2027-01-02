@@ -44,7 +44,7 @@ struct ContentView: View {
         }
         .tint(.primary)
         .sensoryFeedback(.impact, trigger: model.isRunning)
-        .sheet(isPresented: $showSettings) { SettingsView(model: model, path: CommandLine.arguments.contains("-accent") ? [.accent] : []) }
+        .sheet(isPresented: $showSettings) { SettingsView(model: model, path: CommandLine.arguments.contains("-voice") ? [.voice] : []) }
         .onChange(of: model.needsKey) { _, needed in
             if needed { showSettings = true; model.needsKey = false }
         }

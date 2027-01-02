@@ -44,7 +44,7 @@ jobs:
           gh release view "$V" >/dev/null 2>&1 || gh release create "$V" --title "$V" --notes "Неподписанная сборка: её подписывает твоим Apple ID программа установки." --target "$GITHUB_SHA"
           gh release upload "$V" StreetTranslator.ipa --clobber
       - name: Screenshots
-        if: ${{ !inputs.release }}
+        continue-on-error: ${{ inputs.release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,12 +60,12 @@ jobs:
           FILE="$(xcrun simctl get_app_container "$ID" $APP data)/Documents/stress.txt"
           for i in $(seq 48); do grep -q "^STRESS" "$FILE" 2>/dev/null && break; sleep 5; done
           echo "=== stress"; cat "$FILE" || true; echo "=== log"; tail -c 3000 app.log || true
-          ls -t ~/Library/Logs/DiagnosticReports | grep StreetTranslator | head -1 | while read f; do head -c 8000 ~/Library/Logs/DiagnosticReports/"$f"; done
+          { ls -t ~/Library/Logs/DiagnosticReports | grep StreetTranslator || true; } | head -1 | while read f; do head -c 8000 ~/Library/Logs/DiagnosticReports/"$f"; done
           grep -q "STRESS OK" "$FILE"
           mkdir shots
           shot() { xcrun simctl launch --terminate-running-process "$ID" $APP "${@:2}"; sleep 6; xcrun simctl io "$ID" screenshot "shots/$1.png"; }
           xcrun simctl ui "$ID" appearance dark; sleep 2
-          shot idle; shot long -demo -long; shot settings -settings; shot accent -settings -accent
+          shot idle; shot long -demo -long; shot settings -settings; shot voice -settings -voice
           xcrun simctl ui "$ID" appearance light; sleep 2
           shot light-long -demo -long; shot light-settings -settings
           cd shots && git init -qb screenshots && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm screenshots
