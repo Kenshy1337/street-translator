@@ -6,10 +6,12 @@ final class GeminiClient {
     var onEvent: ((GeminiProtocol.ServerEvent) -> Void)?
     var onSent: ((Int) -> Void)?
     var onFatal: ((String) -> Void)?
+    var onLog: ((String) -> Void)?
 
     private let apiKey: String
     private let model: String
     private let targetLanguage: String
+    private let voice: String?
     private let endpoint: URL
     private let queue = DispatchQueue(label: "gemini.client")
     private let session = URLSession(configuration: .default)
@@ -20,10 +22,11 @@ final class GeminiClient {
     private var pending: [Data] = []
     private let maxPending = 100 // 10 секунд
 
-    init(apiKey: String, model: String, targetLanguage: String, endpoint: URL = GeminiProtocol.endpoint) {
+    init(apiKey: String, model: String, targetLanguage: String, voice: String? = nil, endpoint: URL = GeminiProtocol.endpoint) {
         self.apiKey = apiKey
         self.model = model
         self.targetLanguage = targetLanguage
+        self.voice = voice
         self.endpoint = endpoint
     }
 
@@ -63,7 +66,8 @@ final class GeminiClient {
         socket.resume()
         receive(on: socket)
         do {
-            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage)
+            let setup = try GeminiProtocol.setup(model: model, targetLanguage: targetLanguage, voice: voice)
+            onLog?("подключаюсь: \(model), голос \(voice ?? "как у говорящего")")
             socket.send(.string(setup)) { [weak self] error in
                 if let error { self?.fail(socket, error) }
             }
@@ -118,6 +122,8 @@ final class GeminiClient {
         queue.async {
             guard socket === self.task, !self.isStopped else { return }
             let wasReady = self.isReady
+            let reason = socket.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? error.localizedDescription
+            self.onLog?("соединение закрыто (\(socket.closeCode.rawValue)): \(reason)")
             self.task = nil
             self.isReady = false
             socket.cancel()
@@ -126,8 +132,7 @@ final class GeminiClient {
 
             self.failures += 1
             if self.failures >= 3 {
-                let reason = socket.closeReason.flatMap { String(data: $0, encoding: .utf8) }
-                self.onFatal?(reason ?? error.localizedDescription)
+                self.onFatal?(reason)
             } else {
                 self.queue.asyncAfter(deadline: .now() + Double(self.failures)) { self.openIfNeeded() }
             }

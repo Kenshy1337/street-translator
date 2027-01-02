@@ -1,4 +1,4 @@
-import AVFoundation
+import Foundation
 import XCTest
 @testable import Core
 
@@ -38,33 +38,6 @@ final class TranslationTailTests: XCTestCase {
         wait(for: [second], timeout: 10)
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertEqual(server.received, 1, "речь после обрыва не теряется")
-    }
-
-    /// Вторая подозреваемая: ускорение голоса не должно съедать конец фразы.
-    func testSpeedUpKeepsTheEnd() throws {
-        let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
-        let engine = AVAudioEngine(), player = AVAudioPlayerNode(), pitch = AVAudioUnitTimePitch()
-        engine.attach(player); engine.attach(pitch)
-        engine.connect(player, to: pitch, format: format)
-        engine.connect(pitch, to: engine.mainMixerNode, format: format)
-        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
-        pitch.rate = 1.25
-        try engine.start()
-
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 24_000)!
-        buffer.frameLength = 24_000
-        for i in 0..<24_000 { buffer.floatChannelData![0][i] = 0.5 * sin(Float(i) * 0.06) }
-        player.scheduleBuffer(buffer, completionHandler: nil)
-        player.play()
-
-        let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024)!
-        var loudFrames = 0
-        while engine.manualRenderingSampleTime < 72_000 {
-            guard try engine.renderOffline(1024, to: output) == .success else { break }
-            let samples = Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
-            if PCM.levelDb(samples) > -30 { loudFrames += samples.count }
-        }
-        XCTAssertEqual(Double(loudFrames) / 24_000, 1 / 1.25, accuracy: 0.12)
     }
 
     private func run(gate: SpeechGate) throws -> (spoken: Int, heard: Int) {

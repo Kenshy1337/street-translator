@@ -11,21 +11,28 @@ enum GeminiProtocol {
         case ready
         case audio(Data)
         case original(String)
+        /// Какой язык Gemini услышал.
+        case language(String)
         case translation(String)
     }
 
-    static func setup(model: String, targetLanguage: String) throws -> String {
-        try json([
+    static func setup(model: String, targetLanguage: String, voice: String? = nil) throws -> String {
+        var generation: [String: Any] = [
+            "responseModalities": ["AUDIO"],
+            "translationConfig": [
+                "targetLanguageCode": targetLanguage,
+                // Речь, которая уже на нужном языке, не повторяем.
+                "echoTargetLanguage": false,
+            ] as [String: Any],
+        ]
+        // Один ровный голос вместо подражания говорящему. Версия 3.5 этого не умеет.
+        if let voice, model.hasPrefix("gemini-4") {
+            generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]]
+        }
+        return try json([
             "setup": [
                 "model": "models/\(model)",
-                "generationConfig": [
-                    "responseModalities": ["AUDIO"],
-                    "translationConfig": [
-                        "targetLanguageCode": targetLanguage,
-                        // Речь, которая уже на нужном языке, не повторяем.
-                        "echoTargetLanguage": false,
-                    ] as [String: Any],
-                ] as [String: Any],
+                "generationConfig": generation,
                 "inputAudioTranscription": [String: Any](),
                 "outputAudioTranscription": [String: Any](),
             ] as [String: Any],
@@ -49,7 +56,9 @@ enum GeminiProtocol {
         if root["setupComplete"] != nil { events.append(.ready) }
 
         guard let content = root["serverContent"] as? [String: Any] else { return events }
-        if let text = (content["inputTranscription"] as? [String: Any])?["text"] as? String, !text.isEmpty {
+        let input = content["inputTranscription"] as? [String: Any]
+        if let code = input?["languageCode"] as? String, !code.isEmpty { events.append(.language(code)) }
+        if let text = input?["text"] as? String, !text.isEmpty {
             events.append(.original(text))
         }
         if let text = (content["outputTranscription"] as? [String: Any])?["text"] as? String, !text.isEmpty {

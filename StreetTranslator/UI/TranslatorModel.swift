@@ -6,6 +6,11 @@ final class TranslatorModel: ObservableObject {
     static let shared = TranslatorModel()
     static let models = ["gemini-4-live-translate", "gemini-3.5-live-translate-preview"]
     static func name(of model: String) -> String { model.hasPrefix("gemini-4") ? "Gemini 4" : "Gemini 3.5" }
+    static let voices = [
+        ("Kore", "Женский, уверенный"), ("Aoede", "Женский, лёгкий"), ("Leda", "Женский, молодой"),
+        ("Charon", "Мужской, спокойный"), ("Puck", "Мужской, живой"), ("Orus", "Мужской, твёрдый"),
+    ]
+    static let logFolder = URL.cachesDirectory.appending(path: "Shprah журнал")
     static let languages = [("ru", "Русский"), ("en", "English"), ("de", "Deutsch")]
 
     @Published var isRunning = false
@@ -22,6 +27,9 @@ final class TranslatorModel: ObservableObject {
     @AppStorage("language") var language = "ru"
     @AppStorage("includesPhone") var includesPhone = true
     @AppStorage("ducksOriginal") var ducksOriginal = true
+    /// Пусто — голос подражает говорящему.
+    @AppStorage("voiceName") var voiceName = ""
+    @AppStorage("keepsLog") var keepsLog = false
     @AppStorage("fastVoice") var fastVoice = false
     @AppStorage("budget") var budget = 1.0
     @AppStorage("minLevelDb") var minLevelDb = -60.0 { didSet { pushLevels() } }
@@ -55,7 +63,7 @@ final class TranslatorModel: ObservableObject {
             apiKey: key, model: model, targetLanguage: language,
             minLevelDb: Float(minLevelDb), volume: Float(volume),
             canUseMicrophone: canUseMicrophone, includesPhone: includesPhone, ducksOriginal: ducksOriginal,
-            fastVoice: fastVoice
+            fastVoice: fastVoice, voiceName: voiceName, logFolder: keepsLog ? Self.logFolder : nil
         ))
         pipeline.onStatus = { [weak self, weak pipeline] status in
             Task { @MainActor in

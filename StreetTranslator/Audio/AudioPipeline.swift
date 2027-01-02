@@ -14,6 +14,10 @@ final class AudioPipeline {
         var ducksOriginal: Bool
         /// Голос iPhone вместо голоса Gemini.
         var fastVoice: Bool
+        /// Имя голоса Gemini. Пусто — подражать говорящему.
+        var voiceName: String
+        /// Папка для журнала. nil — журнал выключен.
+        var logFolder: URL?
     }
 
     struct Status {
@@ -52,6 +56,7 @@ final class AudioPipeline {
     #endif
 
     private let settings: Settings
+    private let log: SessionLog?
     private var engine = AVAudioEngine()
     private let capture = PhoneAudioCapture()
     private let queue = DispatchQueue(label: "audio.pipeline")
@@ -65,7 +70,10 @@ final class AudioPipeline {
     private var channels: [SoundSource: TranslationLine] = [:]
     private var status = Status()
 
-    init(settings: Settings) { self.settings = settings }
+    init(settings: Settings) {
+        self.settings = settings
+        log = settings.logFolder.flatMap { try? SessionLog(folder: $0) }
+    }
 
     @MainActor
     func start() async throws {
@@ -111,6 +119,8 @@ final class AudioPipeline {
         if usesMicrophone { engine.inputNode.removeTap(onBus: 0) }
         queue.sync { Array(channels.values) }.forEach { $0.stop() }
         engine.stop()
+        log?.event(nil, "стоп")
+        log?.close()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -133,6 +143,8 @@ final class AudioPipeline {
         usesMicrophone = false
 
         let sources = try configureSession()
+        let session = AVAudioSession.sharedInstance()
+        log?.event(nil, "слушаю: \(sources.map(\.label).joined(separator: ", ")); вход \(session.currentRoute.inputs.map(\.portName)), выход \(session.currentRoute.outputs.map(\.portName)), \(Int(session.sampleRate)) Гц")
         for source in [SoundSource.around, .phone] {
             let exists = queue.sync { channels[source] != nil }
             if sources.contains(source), !exists { try add(source) }
@@ -177,9 +189,10 @@ final class AudioPipeline {
     }
 
     private func add(_ source: SoundSource) throws {
-        let client = GeminiClient(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage)
+        let client = GeminiClient(apiKey: settings.apiKey, model: settings.model, targetLanguage: settings.targetLanguage,
+                                  voice: settings.voiceName.isEmpty ? nil : settings.voiceName)
         let voice = settings.fastVoice ? SystemVoice(language: settings.targetLanguage) : nil
-        let channel = try TranslationLine(source: source, client: client, queue: queue, systemVoice: voice)
+        let channel = try TranslationLine(source: source, client: client, queue: queue, systemVoice: voice, log: log)
         channel.onUpdate = { [weak self] in self?.publish() }
         channel.onTiming = { [weak self] in
             self?.status.latency = $0

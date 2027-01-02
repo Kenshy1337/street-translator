@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    enum Page: Hashable { case key, accent, voice, people, phone, model, lastRun }
+    enum Page: Hashable { case key, accent, voice, people, phone, model, lastRun, log }
 
     @ObservedObject var model: TranslatorModel
     @State var path: [Page] = []
@@ -30,6 +30,8 @@ struct SettingsView: View {
                     row(.model, "Модель и лимит", icon: "cpu", value: model.modelName)
                     Hairline()
                     row(.lastRun, "Последний запуск", icon: "clock", value: "")
+                    Hairline()
+                    row(.log, "Журнал", icon: "doc.text", value: model.keepsLog ? "Вкл." : "Выкл.")
                 }
             }
             .toolbar {
@@ -62,6 +64,7 @@ struct SettingsView: View {
         case .phone: phonePage
         case .model: modelPage
         case .lastRun: lastRunPage
+        case .log: LogPage(model: model)
         }
     }
 
@@ -112,11 +115,33 @@ struct SettingsView: View {
     private var voicePage: some View {
         SettingsPage(title: "Голос перевода") {
             Card { slider("Громкость", value: percent(model.volume), $model.volume, in: 0.2...2) }
+            Card {
+                voiceRow("", "Как у говорящего")
+                ForEach(TranslatorModel.voices, id: \.0) { name, title in
+                    Hairline(inset: 20)
+                    voiceRow(name, title)
+                }
+            }
+            .disabled(model.isRunning || model.fastVoice || !model.model.hasPrefix("gemini-4"))
+            .opacity(model.fastVoice || !model.model.hasPrefix("gemini-4") ? 0.45 : 1)
+            Note("Подражая говорящему, Gemini иногда путает голоса, особенно когда люди быстро сменяют друг друга. С выбранным голосом все звучат одинаково, зато ровно. Только для Gemini 4.")
             Card { Toggle("Быстрый голос", isOn: $model.fastVoice).rowPadding() }
                 .disabled(model.isRunning)
             Note("Говорит голосом iPhone сразу, как появился текст. Голос Gemini приятнее, но приходит позже. Улучшенные голоса можно скачать в настройках iPhone: Универсальный доступ → Устный контент.")
             stopNote
         }
+    }
+
+    private func voiceRow(_ name: String, _ title: String) -> some View {
+        Button { model.voiceName = name } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                if model.voiceName == name { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
+            }
+            .rowPadding()
+        }
+        .accessibilityAddTraits(model.voiceName == name ? .isSelected : [])
     }
 
     private var peoplePage: some View {
@@ -216,6 +241,68 @@ struct SettingsView: View {
             Slider(value: binding, in: range).accessibilityLabel(title)
         }
         .padding(20)
+    }
+}
+
+/// Журнал пишется, только если его включили, и уходит с телефона, только если им поделились.
+private struct LogPage: View {
+    @ObservedObject var model: TranslatorModel
+    @State private var archive: URL?
+    @State private var isEmpty = true
+
+    var body: some View {
+        SettingsPage(title: "Журнал") {
+            Card { Toggle("Записывать журнал", isOn: $model.keepsLog).rowPadding() }
+                .disabled(model.isRunning)
+            Note("Сохраняет события, текст и звук последних \(SessionLog.minutes) минут: что услышал телефон, что ответил Gemini и что прозвучало в наушниках. В запись попадают и люди рядом. Всё остаётся на этом iPhone, пока ты сам не поделишься файлом. Новый запуск заменяет старый журнал.")
+            if model.isRunning {
+                Note("Останови перевод, чтобы изменить настройку или поделиться журналом.")
+            } else if !isEmpty {
+                Card {
+                    if let archive {
+                        ShareLink(item: archive) { label("Поделиться", icon: "square.and.arrow.up") }
+                    } else {
+                        label("Готовлю файл…", icon: "hourglass")
+                    }
+                    Hairline()
+                    ShareLink(item: TranslatorModel.logFolder.appending(path: "events.txt")) {
+                        label("Только текст", icon: "text.alignleft")
+                    }
+                    Hairline()
+                    Button(role: .destructive) {
+                        try? FileManager.default.removeItem(at: TranslatorModel.logFolder)
+                        archive.map { try? FileManager.default.removeItem(at: $0) }
+                        archive = nil
+                        isEmpty = true
+                    } label: { label("Удалить", icon: "trash").foregroundStyle(.red) }
+                }
+            }
+        }
+        .task(id: model.isRunning) {
+            archive = nil
+            guard !model.isRunning else { return }
+            isEmpty = !FileManager.default.fileExists(atPath: TranslatorModel.logFolder.path)
+            if !isEmpty { archive = await Task.detached { Self.zip(TranslatorModel.logFolder) }.value }
+        }
+    }
+
+    private func label(_ title: String, icon: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 26)
+            Text(title)
+            Spacer()
+        }
+        .rowPadding()
+    }
+
+    /// iOS сама упаковывает папку, когда её просят «для отправки».
+    private nonisolated static func zip(_ folder: URL) -> URL? {
+        let target = URL.temporaryDirectory.appending(path: "Shprah-log.zip")
+        try? FileManager.default.removeItem(at: target)
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: nil) { packed in
+            try? FileManager.default.copyItem(at: packed, to: target)
+        }
+        return FileManager.default.fileExists(atPath: target.path) ? target : nil
     }
 }
 

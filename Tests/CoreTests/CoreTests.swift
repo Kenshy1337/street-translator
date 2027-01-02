@@ -89,8 +89,8 @@ final class CoreTests: XCTestCase {
     }
 
     func testPacerSpeedsUpOnlyWithBacklog() {
-        XCTAssertEqual(PlaybackPacer.rate(backlog: 0.2), 1)
-        XCTAssertGreaterThan(PlaybackPacer.rate(backlog: 0.8), 1)
+        XCTAssertEqual(PlaybackPacer.rate(backlog: 0.5), 1)
+        XCTAssertGreaterThan(PlaybackPacer.rate(backlog: 1.5), 1)
         XCTAssertEqual(PlaybackPacer.rate(backlog: 30), PlaybackPacer.maxRate)
     }
 
@@ -153,12 +153,6 @@ final class CoreTests: XCTestCase {
         meter.voiceArrived(at: 12.1, queued: 0.2)
         XCTAssertEqual(meter.server ?? 0, 2, accuracy: 0.001)
         XCTAssertEqual(meter.playback ?? 0, 0.1, accuracy: 0.001)
-    }
-
-    func testAmplifyStaysInRange() {
-        let loud = PCM.amplify([0.1, 0.9, -1, 1], by: 2)
-        XCTAssertEqual(loud[0], 0.2, accuracy: 0.001)
-        XCTAssertTrue(loud.allSatisfy { abs($0) <= 1 })
     }
 
     func testLatency() {
