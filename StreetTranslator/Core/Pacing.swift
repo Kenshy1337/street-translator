@@ -2,11 +2,11 @@ import Foundation
 
 /// Если перевод копится в очереди, проигрываем его чуть быстрее, чтобы догнать говорящего.
 enum PlaybackPacer {
-    static let maxRate: Float = 1.3
+    static let maxRate: Float = 1.4
 
     static func rate(backlog: TimeInterval) -> Float {
         // Без запаса не ускоряем: очередь опустеет раньше, чем придёт следующий кусок.
-        1 + Float(max(0, min(1, (backlog - 0.6) / 1.5))) * (maxRate - 1)
+        1 + Float(max(0, min(1, (backlog - 0.6) / 1.2))) * (maxRate - 1)
     }
 }
 
