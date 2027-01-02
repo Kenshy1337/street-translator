@@ -6,7 +6,13 @@ URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v
 MODEL = "gemini-4-live-translate"
 A = lambda who, forms, own: f"The speaker is {who}. {own} with {forms} grammatical forms."
 B = lambda forms, who: f"Whoever is speaking, translate everything they say about themselves with {forms} grammatical forms, as if {who} were speaking."
+C = lambda mine, other, forms: f"Several people are talking. You are the interpreter for the {mine} only. Translate only what the {mine} say, with {forms} grammatical forms when they talk about themselves. While any of the {other} are speaking, stay completely silent: another interpreter translates them."
+D = lambda mine, other, forms: f"Translate only {mine} voices. Ignore {other} voices: output silence for them. Use {forms} grammatical forms for the speaker."
 CONFIGS = {
+    "womanC": ("Kore", C("women", "men", "feminine")),
+    "manC": ("Charon", C("men", "women", "masculine")),
+    "womanD": ("Kore", D("female", "male", "feminine")),
+    "manD": ("Charon", D("male", "female", "masculine")),
     "plain": (None, None),
     "womanA": ("Kore", A("a woman", "feminine", "She refers to herself")),
     "manA": ("Charon", A("a man", "masculine", "He refers to himself")),
