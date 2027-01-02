@@ -241,6 +241,42 @@ final class SpeakerTests: XCTestCase {
         XCTAssertGreaterThan(signs.count, 150, "обе реплики прозвучали почти целиком")
     }
 
+    func testTurnsKeepOrder() {
+        var turns = TurnQueue()
+        turns.began(0, at: 0)
+        turns.began(1, at: 3)
+        XCTAssertEqual(turns.floor, 0)
+        turns.spoke()
+        XCTAssertFalse(turns.advance(at: 3.5, silence: 0.4, isSentenceOver: true), "ещё может прийти следующее предложение")
+        XCTAssertFalse(turns.advance(at: 5, silence: 0.4, isSentenceOver: false), "пауза посреди фразы")
+        XCTAssertTrue(turns.advance(at: 5, silence: 0.4, isSentenceOver: true))
+        XCTAssertEqual(turns.floor, 1)
+        XCTAssertFalse(turns.advance(at: 60, silence: 60, isSentenceOver: true), "никто не ждёт")
+        turns.began(0, at: 61)
+        XCTAssertFalse(turns.advance(at: 62, silence: 60, isSentenceOver: true), "его перевод ещё не пришёл")
+        XCTAssertTrue(turns.advance(at: 65, silence: 60, isSentenceOver: true), "и уже не придёт")
+    }
+
+    /// Второй сеанс не дали: перевод продолжается одним.
+    func testWorksWhenSecondSessionIsRefused() throws {
+        let woman = try MockGemini(lag: 5, countsAnyLoudSpeech: true)
+        let refused = GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: URL(string: "ws://127.0.0.1:9")!)
+        let good = GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: woman.url)
+        let line = try TranslationLine(source: .phone, clients: [good, refused], queue: DispatchQueue(label: "test.refused"), detector: LoudDetector())
+        line.onFatal = { XCTFail("перевод не должен останавливаться: \($0)") }
+        line.connect()
+        defer { line.stop(); woman.stop() }
+        for chunk in chunks(.man, 80) {
+            let sound = PCM.decodeInt16(chunk)
+            let microphone = AVAudioPCMBuffer(pcmFormat: TranslationLine.format, frameCapacity: 1600)!
+            microphone.frameLength = 1600
+            for i in 0..<1600 { microphone.floatChannelData![0][i] = sound[i] }
+            line.receive(microphone)
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertGreaterThan(woman.received, 10)
+    }
+
     private final class LoudDetector: SpeechDetecting {
         var onConfidence: ((Double) -> Void)?
         func analyze(_ buffer: AVAudioPCMBuffer) {

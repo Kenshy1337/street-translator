@@ -4,9 +4,10 @@ import Foundation
 enum PlaybackPacer {
     static let maxRate: Float = 1.3
 
-    static func rate(backlog: TimeInterval) -> Float {
-        let progress = max(0, min(1, (backlog - 0.6) / 2))
-        return 1 + Float(progress) * (maxRate - 1)
+    /// `isHurrying` — следующая реплика уже ждёт.
+    static func rate(backlog: TimeInterval, isHurrying: Bool = false) -> Float {
+        let progress = Float(max(0, min(1, (backlog - 0.6) / 2)))
+        return isHurrying ? 1.2 + progress * 0.25 : 1 + progress * (maxRate - 1)
     }
 }
 

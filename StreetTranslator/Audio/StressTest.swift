@@ -15,7 +15,7 @@ enum StressTest {
             let pipeline = AudioPipeline(settings: .init(
                 apiKey: "stress", model: "m", targetLanguage: "ru", minLevelDb: -60, volume: 1,
                 canUseMicrophone: true, includesPhone: phone, ducksOriginal: round % 2 == 0, fastVoice: round % 4 == 0,
-                voiceName: round % 2 == 0 ? "Kore" : "", logFolder: round % 3 == 0 ? .temporaryDirectory.appending(path: "stress-log") : nil
+                voice: round % 2 == 0 ? .single("Kore") : .mirror, logFolder: round % 3 == 0 ? .temporaryDirectory.appending(path: "stress-log") : nil
             ))
             var stopReason: String?
             pipeline.onStopped = { reason in

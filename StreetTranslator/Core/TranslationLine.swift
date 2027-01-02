@@ -16,13 +16,13 @@ final class TranslationLine {
         let output: VoiceOutput
         let track: SessionLog.Track
         var lastVoice: TimeInterval = -.infinity
-        var turnEnd: TimeInterval = -.infinity
+        var isSentenceOver = false
+        var isDead = false
         /// Сколько тихих кусочков послали после того, как заговорил другой. nil — досылать нечего.
         var tail: Int?
         // Ждёт, пока договорит другой голос.
         var waiting: [[Float]] = []
         var waitingText = ""
-        var waitingSince: TimeInterval?
 
         init(client: GeminiClient, output: VoiceOutput, track: SessionLog.Track) {
             self.client = client
@@ -30,7 +30,7 @@ final class TranslationLine {
             self.track = track
         }
 
-        func isTranslating(at now: TimeInterval) -> Bool { output.backlog > 0.1 || now - lastVoice < 1.5 }
+        func isTranslating(at now: TimeInterval) -> Bool { output.remaining > 0.1 || now - lastVoice < 1.5 }
     }
 
     let source: SoundSource
@@ -68,7 +68,7 @@ final class TranslationLine {
     private var samples: [Float] = []
     private var confidence = 0.0
     private var listening = 0      // чей сеанс сейчас получает речь
-    private var floor = 0          // чей голос сейчас звучит
+    private var turns = TurnQueue() // чья очередь звучать
     private var originalFrom: Int?
     private var translationFrom: Int?
 
@@ -112,7 +112,10 @@ final class TranslationLine {
             self.queue.async { self.cost.sent(Double(bytes / 2) / GeminiProtocol.inputRate) }
         }
         voice.client.onLog = { [weak self] in self?.note($0, index) }
-        voice.client.onFatal = { [weak self] reason in self?.onFatal?(reason) }
+        voice.client.onFatal = { [weak self] reason in
+            guard let self else { return }
+            self.queue.async { self.lost(index, reason) }
+        }
         voice.client.onEvent = { [weak self] event in
             guard let self else { return }
             self.queue.async { self.handle(event, index) }
@@ -128,7 +131,8 @@ final class TranslationLine {
     /// После запуска движка.
     func resume() { voices.forEach { $0.output.resume() } }
 
-    func connect() { voices.forEach { $0.client.connect() } }
+    /// Второй сеанс откроется сам, когда заговорит человек другого пола: сеансов на ключ немного.
+    func connect() { voices[0].client.connect() }
 
     func stop() {
         voices.forEach { $0.client.stop() }
@@ -184,14 +188,25 @@ final class TranslationLine {
         if gate.isOpen {
             router.route(chunks).forEach { send($0.chunks, to: $0.speaker.rawValue, at: now) }
         } else {
-            if wasOpen { router.finish().forEach { send($0.chunks, to: $0.speaker.rawValue, at: now) } }
+            if wasOpen {
+                router.finish().forEach { send($0.chunks, to: $0.speaker.rawValue, at: now) }
+                turns.ended(at: now)
+            }
             if !chunks.isEmpty { voices[listening].client.send(chunks) }
         }
     }
 
-    private func send(_ chunks: [Data], to index: Int, at now: TimeInterval) {
+    /// Google не дал второй сеанс (на бесплатном ключе их мало): дальше переводим всё одним.
+    private func lost(_ index: Int, _ reason: String) {
+        voices[index].isDead = true
+        note("сеанс недоступен: \(reason)", index)
+        if voices.allSatisfy(\.isDead) { onFatal?(reason) }
+    }
+
+    private func send(_ chunks: [Data], to speaker: Int, at now: TimeInterval) {
+        let index = voices[speaker].isDead ? 1 - speaker : speaker
+        turns.began(index, at: now)
         if index != listening {
-            voices[listening].turnEnd = now
             voices[listening].tail = 0
             listening = index
             note("говорит \(index == 0 ? "женщина" : "мужчина")")
@@ -243,12 +258,8 @@ final class TranslationLine {
         delivery.textArrived(at: now)
         let voice = voices[index]
         voice.lastVoice = now
-        guard index == floor else {
-            voice.waitingText += text
-            voice.waitingSince = voice.waitingSince ?? now
-            passFloor(at: now)
-            return
-        }
+        voice.isSentenceOver = text.last.map { ".!?…。！？".contains($0) } ?? false
+        guard isOnFloor(index) else { return voice.waitingText += text }
         show(text, index)
     }
 
@@ -278,30 +289,29 @@ final class TranslationLine {
             if level > -50 { note(String(format: "звук Gemini %d мс, %.0f дБ, в очереди %.2f с", samples.count / 24, level, voice.output.backlog), index) }
         }
         guard systemVoice == nil else { return }
-        if index == floor {
+        if isOnFloor(index) {
             play(samples, voice)
         } else if level > -50 || !voice.waiting.isEmpty {
             voice.waiting.append(samples)
-            voice.waitingSince = voice.waitingSince ?? now
-            passFloor(at: now)
         }
     }
 
+    private func isOnFloor(_ index: Int) -> Bool { voices.count == 1 || turns.floor == nil || turns.floor == index }
+
     /// Голоса не перебивают друг друга: второй ждёт, пока первый закончит свою реплику.
     private func passFloor(at now: TimeInterval) {
-        guard voices.count == 2 else { return }
-        let next = voices[1 - floor], speaking = voices[floor]
-        guard let since = next.waitingSince else { return }
-        let silence = speaking.output.backlog > 0.05 ? 0 : now - speaking.lastVoice
-        let isDone = silence > 1.2 || (silence > 0.5 && now - speaking.turnEnd > 2)
-        guard isDone || now - since > 5 else { return }
+        guard voices.count == 2, let floor = turns.floor else { return }
+        let speaking = voices[floor]
+        speaking.output.isHurrying = turns.isHurrying
+        let silence = speaking.output.remaining > 0.02 ? 0 : now - speaking.lastVoice
+        guard turns.advance(at: now, silence: silence, isSentenceOver: speaking.isSentenceOver), let index = turns.floor else { return }
 
-        floor = 1 - floor
-        show(next.waitingText, floor)
+        let next = voices[index]
+        next.output.isHurrying = turns.isHurrying
+        show(next.waitingText, index)
         let samples = next.waiting.flatMap { $0 }
         next.waiting = []
         next.waitingText = ""
-        next.waitingSince = nil
         if !samples.isEmpty { play(samples, next) }
     }
 
@@ -310,6 +320,7 @@ final class TranslationLine {
         let queued = voice.output.backlog > 0.005 ? voice.output.backlog : voice.output.reserve
         let before = voice.output.underruns
         guard voice.output.play(samples) else { return }
+        turns.spoke()
         if voice.output.underruns > before { note(String(format: "ОБРЫВ звука, запас теперь %.2f с", voice.output.reserve)) }
         latency.audioArrived(at: now)
         delivery.voiceArrived(at: now, queued: queued)

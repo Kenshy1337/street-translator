@@ -5,8 +5,11 @@ import AVFoundation
 final class VoiceOutput {
     private(set) var backlog: TimeInterval = 0
     private(set) var underruns = 0
+    /// Сколько ещё звучать. По часам: система сообщает о конце с опозданием.
+    var remaining: TimeInterval { jitter.heldSince != nil ? jitter.target : max(0, min(backlog, playsUntil - ProcessInfo.processInfo.systemUptime)) }
     var reserve: TimeInterval { jitter.target }
     var gain: () -> Float = { 1 }
+    var isHurrying = false
     var onPlayed: (([Float]) -> Void)?
 
     private let queue: DispatchQueue
@@ -48,7 +51,9 @@ final class VoiceOutput {
         let trimmed = trimmer.process(samples, isIdle: !isPlaying && jitter.heldSince == nil)
         guard !trimmed.isEmpty else { return false }
 
-        let fitted = compressor.process(trimmed, rate: PlaybackPacer.rate(backlog: backlog))
+        // Кусок по 250 мс — обычный ход, больше — накопилось, пока говорил другой.
+        let incoming = max(0, Double(trimmed.count) / GeminiProtocol.outputRate - 0.3)
+        let fitted = compressor.process(trimmed, rate: PlaybackPacer.rate(backlog: backlog + incoming, isHurrying: isHurrying))
         schedule(jitter.push(fitted, isPlaying: isPlaying, at: now), startsPhrase: !isPlaying)
         underruns = jitter.underruns
         version += 1
@@ -67,8 +72,7 @@ final class VoiceOutput {
     /// Очередь почти доиграла, а продолжения нет: отдаём остаток и плавно замолкаем.
     private func finishWhenQuiet() {
         let current = version
-        let left = min(backlog, playsUntil - ProcessInfo.processInfo.systemUptime)
-        after(max(0.01, left - 0.08)) { output in
+        after(max(0.01, remaining - 0.08)) { output in
             guard output.version == current, output.jitter.heldSince == nil else { return }
             output.schedule(output.compressor.flush(), startsPhrase: false, endsPhrase: true)
         }
