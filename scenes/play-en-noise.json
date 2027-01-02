@@ -1,0 +1,49 @@
+{
+ "lang": "en",
+ "noise": "street",
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 4.9608125,
+   "sex": "f",
+   "text": "Excuse me, I got lost. I walked around this square three times.",
+   "ref": "Извините, я заблудилась. Я обошла эту площадь три раза.",
+   "words": [
+    "заблудился|потерялся",
+    "обошёл|прошёл|ходил"
+   ]
+  },
+  {
+   "start": 5.4858125,
+   "end": 8.3630625,
+   "sex": "m",
+   "text": "No problem. I was born here, so I know every street.",
+   "ref": "Ничего страшного. Я здесь родился, поэтому знаю каждую улицу.",
+   "words": [
+    "родился"
+   ]
+  },
+  {
+   "start": 8.9425,
+   "end": 12.1959375,
+   "sex": "f",
+   "text": "I wanted to find the old bridge, but I took the wrong turn.",
+   "ref": "Я хотела найти старый мост, но не туда свернула.",
+   "words": [
+    "хотел",
+    "свернул|повернул"
+   ]
+  },
+  {
+   "start": 12.7510625,
+   "end": 16.7539375,
+   "sex": "m",
+   "text": "Go straight and turn left at the bakery. I worked there when I was a student.",
+   "ref": "Идите прямо и у пекарни поверните налево. Я работал там, когда был студентом.",
+   "words": [
+    "работал",
+    "студентом"
+   ]
+  }
+ ]
+}
