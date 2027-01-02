@@ -1,0 +1,67 @@
+{
+ "lang": "en",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 3.9350625,
+   "sex": "m",
+   "text": "Did you see my keys? I left them on the table.",
+   "ref": "Ты видела мои ключи? Я оставил их на столе.",
+   "words": [
+    "оставил|оставлял|положил"
+   ]
+  },
+  {
+   "start": 4.0610625,
+   "end": 6.7094375,
+   "sex": "f",
+   "text": "No, I was in the kitchen. I did not touch anything.",
+   "ref": "Нет, я была на кухне. Я ничего не трогала.",
+   "words": [
+    "был",
+    "трогал"
+   ]
+  },
+  {
+   "start": 6.8485,
+   "end": 9.536375,
+   "sex": "m",
+   "text": "Strange. I checked every pocket twice.",
+   "ref": "Странно. Я дважды проверил каждый карман.",
+   "words": [
+    "проверил|проверял"
+   ]
+  },
+  {
+   "start": 9.6695625,
+   "end": 12.0484375,
+   "sex": "f",
+   "text": "Wait, I found them! They were under the newspaper.",
+   "ref": "Подожди, я нашла их! Они были под газетой.",
+   "words": [
+    "нашёл"
+   ]
+  },
+  {
+   "start": 12.1551875,
+   "end": 14.682125,
+   "sex": "m",
+   "text": "Thank you. I was ready to call a locksmith.",
+   "ref": "Спасибо. Я был готов вызвать мастера по замкам.",
+   "words": [
+    "был|готов|собирался"
+   ]
+  },
+  {
+   "start": 14.7925,
+   "end": 17.324375,
+   "sex": "f",
+   "text": "You owe me a coffee. I was late because of you.",
+   "ref": "С тебя кофе. Я опоздала из-за тебя.",
+   "words": [
+    "опоздал"
+   ]
+  }
+ ]
+}

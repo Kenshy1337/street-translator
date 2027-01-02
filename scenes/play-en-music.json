@@ -1,0 +1,50 @@
+{
+ "lang": "en",
+ "noise": "music",
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 4.18725,
+   "sex": "m",
+   "text": "Today I decided to cook dinner myself, and I burned the rice.",
+   "ref": "Сегодня я решил сам приготовить ужин и сжёг рис.",
+   "words": [
+    "решил",
+    "сжёг|спалил|подгорел"
+   ]
+  },
+  {
+   "start": 4.71225,
+   "end": 10.684375,
+   "sex": "f",
+   "text": "I warned you. I learned to cook only after I moved to another city.",
+   "ref": "Я тебя предупреждала. Я научилась готовить, только когда переехала в другой город.",
+   "words": [
+    "предупреждал|предупредил",
+    "научился",
+    "переехал"
+   ]
+  },
+  {
+   "start": 11.2638125,
+   "end": 13.886125,
+   "sex": "m",
+   "text": "I was sure that it was easy. I even watched a video.",
+   "ref": "Я был уверен, что это легко. Я даже посмотрел видео.",
+   "words": [
+    "уверен|был",
+    "посмотрел|смотрел"
+   ]
+  },
+  {
+   "start": 14.44125,
+   "end": 17.6733125,
+   "sex": "f",
+   "text": "Next time call me. I would have helped you.",
+   "ref": "В следующий раз позови меня. Я бы тебе помогла.",
+   "words": [
+    "помог"
+   ]
+  }
+ ]
+}

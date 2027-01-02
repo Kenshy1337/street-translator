@@ -1,0 +1,54 @@
+{
+ "lang": "en_us",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 6.64,
+   "sex": "f",
+   "text": "In some areas boiling water for a minute is enough, in others several minutes are needed.",
+   "ref": "В некоторых местах достаточно прокипятить воду в течение минуты, в других потребуется несколько минут.",
+   "words": []
+  },
+  {
+   "start": 7.165,
+   "end": 13.72575,
+   "sex": "m",
+   "text": "These couples may choose to make an adoption plan for their baby.",
+   "ref": "Эти пары могут выбрать  создание плана усыновления для своего ребёнка.",
+   "words": []
+  },
+  {
+   "start": 14.3051875,
+   "end": 22.9451875,
+   "sex": "f",
+   "text": "The term safari in popular use refers to overland travel to view the stunning African wildlife, particularly on savanna.",
+   "ref": "Термин \"сафари\" в повседневном использовании означает наземную поездку с целью посмотреть поразительную дикую природу Африки, особенно в саванне.",
+   "words": []
+  },
+  {
+   "start": 23.5003125,
+   "end": 31.7235625,
+   "sex": "m",
+   "text": "The pyramid sound and light show is one of the most interesting things in the area for kids.",
+   "ref": "Звуковое и световое шоу на фоне пирамиды является одним из самых интересных мероприятий в этой местности для детей.",
+   "words": []
+  },
+  {
+   "start": 32.1685625,
+   "end": 36.9685625,
+   "sex": "f",
+   "text": "Through the night between 150 and 200 copies were made, now known as \"Dunlap broadsides\".",
+   "ref": "За ночь было изготовлено 150–200 копий, теперь известных как \"листовки Данлэпа\".",
+   "words": []
+  },
+  {
+   "start": 37.4285625,
+   "end": 45.7311875,
+   "sex": "m",
+   "text": "Alloys are basically a mixture of two or more metals. Don't forget that there are many elements on the periodic table.",
+   "ref": "Сплавы по существу представляют собой смесь двух или более металлов. Не забывайте, что в периодической таблице много элементов.",
+   "words": []
+  }
+ ]
+}

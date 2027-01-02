@@ -1,0 +1,54 @@
+{
+ "lang": "es_419",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 6.2619375,
+   "sex": "f",
+   "text": "«Esto no será una despedida; es solo el final de un capítulo y el comienzo de uno nuevo».",
+   "ref": "\"Это не станет прощанием. Это закрытие одной главы и открытие новой.\"",
+   "words": []
+  },
+  {
+   "start": 6.7869375,
+   "end": 11.7591875,
+   "sex": "m",
+   "text": "En las coberturas televisivas puede verse humo blanco emanando de la planta.",
+   "ref": "В репортажах по телевидению сообщается  о белом дыме, идущем от завода.",
+   "words": []
+  },
+  {
+   "start": 12.338625,
+   "end": 18.8956875,
+   "sex": "f",
+   "text": "La región limita con el Sahel al norte, y con el Océano Atlántico al sur y al oeste.",
+   "ref": "На севере регион ограничен Сахелем, а на юге и западе — Атлантическим океаном.",
+   "words": []
+  },
+  {
+   "start": 19.4508125,
+   "end": 26.2055625,
+   "sex": "m",
+   "text": "Se instalaron de grandes pantallas de televisión en diferentes puntos de Roma, para que todos pudieran ver la ceremonia.",
+   "ref": "В различных местах Рима были установлены большие телевизионные экраны, с помощью которых люди могли наблюдать за церемонией.",
+   "words": []
+  },
+  {
+   "start": 26.6505625,
+   "end": 32.786375,
+   "sex": "f",
+   "text": "Los equipos de rescate antincendios lograron extinguir el fuego a las 11:35 p. m.",
+   "ref": "В результате бригады пожарных потушили пожар к 23:35.",
+   "words": []
+  },
+  {
+   "start": 33.246375,
+   "end": 38.6791875,
+   "sex": "m",
+   "text": "Solo queda preguntarse qué será del teclado cuando surja algo más nuevo.",
+   "ref": "Можно только гадать, что станет с клавиатурой, с появлением более новых технологий.",
+   "words": []
+  }
+ ]
+}

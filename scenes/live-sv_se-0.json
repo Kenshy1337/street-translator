@@ -1,0 +1,54 @@
+{
+ "lang": "sv_se",
+ "noise": null,
+ "turns": [
+  {
+   "start": 1.0,
+   "end": 7.48,
+   "sex": "f",
+   "text": "Dessa par kan välja att upprätta en adoptionsplan för sitt barn.",
+   "ref": "Эти пары могут выбрать  создание плана усыновления для своего ребёнка.",
+   "words": []
+  },
+  {
+   "start": 8.005,
+   "end": 14.4588125,
+   "sex": "m",
+   "text": "Fissionsbomben grundar sig på principen att det krävs energi för att åstadkomma en kärna med många protoner och neutroner.",
+   "ref": "Атомная бомба работает на том принципе, что для того, чтобы много протонов и нейтронов находились в одном ядре, необходима энергия.",
+   "words": []
+  },
+  {
+   "start": 15.03825,
+   "end": 20.85825,
+   "sex": "f",
+   "text": "I Mellanösterns varma klimat var huset inte så viktigt.",
+   "ref": "В тёплом климате Ближнего Востока дом не имел особого значения.",
+   "words": []
+  },
+  {
+   "start": 21.413375,
+   "end": 28.6711875,
+   "sex": "m",
+   "text": "Detta sediment var nödvändigt för att skapa sandrev och stränder, som fungerade som naturliga miljöer för djurliv.",
+   "ref": "Этот осадок требовался для формирования пляжей и песчаных отмелей, являвшихся местом обитания диких животных.",
+   "words": []
+  },
+  {
+   "start": 29.1161875,
+   "end": 33.6161875,
+   "sex": "f",
+   "text": "Brottarkollegor hyllade också Luna.",
+   "ref": "Коллеги-рестлеры тоже отдали Луне дань уважения.",
+   "words": []
+  },
+  {
+   "start": 34.0761875,
+   "end": 41.6769375,
+   "sex": "m",
+   "text": "Den amerikanska ingenjörskåren bedömde att 6 tums regn skulle kunna få de tidigare skadade fördämningarna att brista.",
+   "ref": "По оценке начальника Инженерных войск США, 6 дюймов дождевых осадков могли прорвать поврежденные ранее дамбы.",
+   "words": []
+  }
+ ]
+}
