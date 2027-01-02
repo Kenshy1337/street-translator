@@ -132,6 +132,7 @@ def score(folder, whisper):
         missed=len(rows) - len(found),
         voice_right=[r["voice_right"] for r in found if r["voice_right"] is not None],
         meter_right=[float(sex_of(r["source_hz"]) == r["sex"]) for r in rows if r["source_hz"]],
+        foreign=sum(bool(re.search(r"[a-z]{3,} [a-z]{3,}", r["spoken"].lower())) for r in rows), lost=sum(r["like"] < 18 for r in rows), total=len(rows),
         gender_right=right, gender_wrong=wrong,
         delay=statistics.median([r["delay"] for r in found]) if found else None,
         holes=holes(x, rate), clicks=clicks(x), raw_holes=sum(holes(r, 24000) for r in raw), raw_clicks=sum(clicks(r) for r in raw), clipped=int(np.sum(np.abs(x) > 0.995)),
@@ -151,12 +152,12 @@ if __name__ == "__main__":
     (base / "scores.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
 
     mean = lambda v: f"{100 * sum(v) / len(v):.0f}%" if v else "–"
-    lines = ["| вариант | сцен | слух | перевод | голос=текст | голос того пола | род верный | пропущено реплик | задержка, с | провалы (у Gemini) | щелчки (у Gemini) | обрывы |", "|" + "---|" * 12]
+    lines = ["| вариант | сцен | слух | перевод | голос=текст | голос того пола | род верный | реплик потеряно | не на русском | не прозвучало | задержка, с | провалы (у Gemini) | щелчки (у Gemini) | обрывы |", "|" + "---|" * 14]
     for variant in sorted({r["variant"] for r in out}):
         rs = [r for r in out if r["variant"] == variant]
         avg = lambda k: f"{statistics.mean(r[k] for r in rs if r[k] is not None):.0f}"
         g, b = sum(r["gender_right"] for r in rs), sum(r["gender_wrong"] for r in rs)
-        lines.append(f"| {variant} | {len(rs)} | {avg('hearing')} | {avg('translation')} | {avg('voice_matches_text')} | {mean([v for r in rs for v in r['voice_right']])} | {g}/{g + b} | {sum(r['missed'] for r in rs)} | {statistics.mean(r['delay'] for r in rs if r['delay'] is not None):.1f} | {sum(r['holes'] for r in rs)} ({sum(r['raw_holes'] for r in rs)}) | {sum(r['clicks'] for r in rs)} ({sum(r['raw_clicks'] for r in rs)}) | {sum(r['underruns'] for r in rs)} |")
+        lines.append(f"| {variant} | {len(rs)} | {avg('hearing')} | {avg('translation')} | {avg('voice_matches_text')} | {mean([v for r in rs for v in r['voice_right']])} | {g}/{g + b} | {sum(r['lost'] for r in rs)}/{sum(r['total'] for r in rs)} | {sum(r['foreign'] for r in rs)} | {sum(r['missed'] for r in rs)} | {statistics.mean(r['delay'] for r in rs if r['delay'] is not None):.1f} | {sum(r['holes'] for r in rs)} ({sum(r['raw_holes'] for r in rs)}) | {sum(r['clicks'] for r in rs)} ({sum(r['raw_clicks'] for r in rs)}) | {sum(r['underruns'] for r in rs)} |")
     lines += ["", "Сам измеритель пола на исходных голосах: " + mean([v for r in out for v in r["meter_right"]])]
     (base / "report.md").write_text("\n".join(lines))
     print("\n".join(lines))

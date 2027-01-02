@@ -8,11 +8,10 @@ enum Speaker: Int, CaseIterable {
     var presetVoice: String { self == .woman ? "Kore" : "Charon" }
 
     /// Без этой подсказки Gemini переводит любое «я» в мужском роде.
-    func instruction(target: String) -> String {
-        let forms = target == "ru" ? (self == .woman ? " (Russian: я сделала, я рада, я была)" : " (Russian: я сделал, я рад, я был)") : ""
-        return self == .woman
-            ? "The speaker is a woman. She refers to herself with feminine grammatical forms\(forms)."
-            : "The speaker is a man. He refers to himself with masculine grammatical forms\(forms)."
+    var instruction: String {
+        self == .woman
+            ? "The speaker is a woman. She refers to herself with feminine grammatical forms."
+            : "The speaker is a man. He refers to himself with masculine grammatical forms."
     }
 }
 

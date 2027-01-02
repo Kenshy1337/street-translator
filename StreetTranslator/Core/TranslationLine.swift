@@ -48,9 +48,6 @@ final class TranslationLine {
     private(set) var cost = CostMeter()
     var isSpeech: Bool { gate.isOpen }
     var volume: Float = 1
-    /// Во сколько раз быстрее реального времени досылаем тишину, когда человек договорил:
-    /// Gemini отмеряет время по входящему звуку, поэтому и перевод закончит раньше.
-    var tailSpeed = 3
     var minLevelDb: Float {
         get { gate.minLevelDb }
         set { gate.minLevelDb = newValue }
@@ -229,8 +226,9 @@ final class TranslationLine {
             if (sent >= gate.minTailChunks && !voice.isTranslating(at: now)) || sent >= gate.maxTailChunks {
                 voice.tail = nil
             } else {
-                voice.tail = sent + tailSpeed
-                voice.client.send([Data](repeating: SpeechGate.hush(bytes: Self.chunkSize * 2), count: tailSpeed))
+                voice.tail = sent + 1
+                // Быстрее реального времени нельзя: Gemini сбивается и теряет слова.
+                voice.client.send([SpeechGate.hush(bytes: Self.chunkSize * 2)])
             }
         }
     }
