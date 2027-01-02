@@ -13,12 +13,12 @@ HF = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/"
 HERE = pathlib.Path(__file__).parent
 
 
-def rows(lang):
-    text = urllib.request.urlopen(f"{HF}{lang}/test.tsv", timeout=60).read().decode()
+def rows(lang, split):
+    text = urllib.request.urlopen(f"{HF}{lang}/{split}.tsv", timeout=60).read().decode()
     for line in text.splitlines():
         p = line.split("\t")
         if len(p) >= 7:
-            yield dict(id=p[0], file=p[1], text=p[2], n=int(p[5]), sex=p[6].strip().lower()[:1])
+            yield dict(split=split, id=p[0], file=p[1], text=p[2], n=int(p[5]), sex=p[6].strip().lower()[:1])
 
 
 def level(x, db=-22):
@@ -63,11 +63,16 @@ def save(out, name, lang, parts, gap, kind, rng):
 
 
 def fleurs(out, langs, per_lang):
-    russian = {r["id"]: r["text"] for r in rows("ru_ru")}
+    splits = ["test", "dev", "train"]
+    russian = {r["id"]: r["text"] for split in splits for r in rows("ru_ru", split)}
     for lang in langs:
         rng = np.random.default_rng(7)
         pick = random.Random(7)
-        pool = {s: [r for r in rows(lang) if r["sex"] == s and r["id"] in russian and 3 * RATE < r["n"] < 9 * RATE] for s in "mf"}
+        pool = dict(m=[], f=[])
+        for split in splits:  # в некоторых языках в test голоса только одного пола
+            if min(len({r["id"] for r in v}) for v in pool.values()) >= 6 * per_lang: break
+            for r in rows(lang, split):
+                if r["sex"] in pool and r["id"] in russian and 3 * RATE < r["n"] < 9 * RATE: pool[r["sex"]].append(r)
         plan, used = [], set()
         for k in range(per_lang):
             scene = []
@@ -78,15 +83,19 @@ def fleurs(out, langs, per_lang):
             if len(scene) >= 4: plan.append(scene)
         if not plan:
             print("SKIP", lang, {s: len(v) for s, v in pool.items()}); continue
-        need, sounds = {r["file"] for s in plan for r in s}, {}
-        with urllib.request.urlopen(f"{HF}{lang}/audio/test.tar.gz", timeout=120) as web, tarfile.open(fileobj=web, mode="r|gz") as tar:
-            for m in tar:
-                name = m.name.rsplit("/", 1)[-1]
-                if name in need:
-                    x, rate = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
-                    assert rate == RATE and x.ndim == 1
-                    sounds[name] = x
-                    if len(sounds) == len(need): break
+        sounds = {}
+        for split in splits:
+            need = {r["file"] for s in plan for r in s if r["split"] == split}
+            if not need: continue
+            with urllib.request.urlopen(f"{HF}{lang}/audio/{split}.tar.gz", timeout=120) as web, tarfile.open(fileobj=web, mode="r|gz") as tar:
+                for m in tar:
+                    name = m.name.rsplit("/", 1)[-1]
+                    if name in need:
+                        x, rate = sf.read(io.BytesIO(tar.extractfile(m).read()), dtype="float64")
+                        assert rate == RATE and x.ndim == 1
+                        sounds[name] = x
+                        need.discard(name)
+                        if not need: break
         for k, scene in enumerate(plan):
             kind = [None, "street", "music"][k % 3]
             save(out, f"live-{lang}-{k}", lang, [(sounds[r["file"]], r["sex"], r["text"], russian[r["id"]], []) for r in scene], 0.5, kind, rng)

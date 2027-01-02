@@ -72,7 +72,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: results, path: bench/work/results }
       - run: |
-          pip install -q faster-whisper praat-parselmouth sacrebleu soundfile numpy
+          pip install -q faster-whisper praat-parselmouth sacrebleu soundfile numpy scipy
           python bench/score.py bench/work
           cat bench/work/report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Save to branch

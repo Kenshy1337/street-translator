@@ -2,6 +2,7 @@
 import difflib, json, pathlib, re, statistics, sys
 import numpy as np, parselmouth, soundfile as sf
 from sacrebleu.metrics import CHRF
+from scipy.signal import resample_poly
 
 base = pathlib.Path(sys.argv[1])
 chrf = CHRF(word_order=2)
@@ -82,7 +83,7 @@ def score(folder, whisper):
     x, rate = sf.read(folder / "heard.wav", dtype="float64")
     log = (folder / "log" / "events.txt").read_text()
 
-    segments, _ = whisper.transcribe(str(folder / "heard.wav"), language="ru", word_timestamps=True, condition_on_previous_text=False)
+    segments, _ = whisper.transcribe(resample_poly(x, 2, 3).astype("float32"), language="ru", word_timestamps=True, condition_on_previous_text=False)
     words = [w for s in segments for w in s.words]
     pieces = []
     for w in words:
