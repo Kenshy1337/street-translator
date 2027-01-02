@@ -4,8 +4,6 @@ enum Speaker: Int, CaseIterable {
     case woman, man
 
     var label: String { self == .woman ? "ж" : "м" }
-    /// Ровный голос, если подражать говорящему не нужно.
-    var presetVoice: String { self == .woman ? "Kore" : "Charon" }
 
     /// Без этой подсказки Gemini переводит любое «я» в мужском роде.
     var instruction: String {
@@ -25,7 +23,7 @@ struct SpeakerRouter {
     /// Кадр = 20 мс, ответ сети от -4 до 4. Явный голос узнаём за шесть кадров, сомнительный слушаем дольше.
     private func isClear(_ mean: Float, _ count: Int) -> Bool {
         let stays = speaker(mean) == current, certainty = abs(mean)
-        return count >= 24 || (count >= 12 && certainty > 0.5) || (stays ? count >= 4 && certainty > 1 : count >= 6 && certainty > 2)
+        return count >= 24 || (count >= 12 && certainty > 1) || (stays ? count >= 4 && certainty > 1 : count >= 6 && certainty > 2)
     }
 
     private(set) var current: Speaker?

@@ -7,7 +7,6 @@ final class TranslatorModel: ObservableObject {
     static let models = ["gemini-4-live-translate", "gemini-3.5-live-translate-preview"]
     static func name(of model: String) -> String { model.hasPrefix("gemini-4") ? "Gemini 4" : "Gemini 3.5" }
     static let voices = [
-        ("pair", "Ровный, женский и мужской"),
         ("Kore", "Женский, уверенный"), ("Aoede", "Женский, лёгкий"), ("Leda", "Женский, молодой"),
         ("Charon", "Мужской, спокойный"), ("Puck", "Мужской, живой"), ("Orus", "Мужской, твёрдый"),
     ]

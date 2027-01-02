@@ -23,7 +23,6 @@ final class BenchTests: XCTestCase {
         Variant(name: "fixed", voice: "Kore"),
         // Как в приложении: женщины и мужчины в отдельных сеансах.
         Variant(name: "mirror", choice: .mirror),
-        Variant(name: "pair", choice: .pair),
         // Подбор подсказки.
         Variant(name: "none", choice: .mirror, hint: { _ in nil }),
         Variant(name: "russian", choice: .mirror, hint: {
