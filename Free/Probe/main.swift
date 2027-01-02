@@ -8,10 +8,7 @@ func probe() async throws {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[1]))
     let language = CommandLine.arguments[2]
     print("языки:", await Recognizer.languages().joined(separator: " "))
-    for strategy in [TranslationSession.Strategy.lowLatency, .highFidelity] {
-        let status = await LanguageAvailability(preferredStrategy: strategy).status(from: .init(identifier: language), to: .init(identifier: "ru"))
-        print("перевод на русский:", strategy == .lowLatency ? "быстрый" : "точный", status)
-    }
+    print("перевод на русский:", await LanguageAvailability().status(from: .init(identifier: language), to: .init(identifier: "ru")))
     let recognizer = try await Recognizer.prepare(language: language) { _ in print("скачиваю модель") }
     print("формат:", recognizer.format)
 
