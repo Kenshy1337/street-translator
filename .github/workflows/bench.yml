@@ -7,6 +7,7 @@ on:
       only: { description: Часть имени сцены (регулярка), default: "." }
       variants: { default: "default" }
       parallel: { default: "2" }
+      record: { description: Только записать ответы Gemini (настройки через запятую), default: "" }
       dry: { description: Без Gemini, type: boolean, default: false }
 permissions:
   contents: write
@@ -51,9 +52,34 @@ jobs:
           mkdir picked && ls bench/work/play bench/work/live | grep -E "^(play|live).*\.(wav|json)" | grep -E "$ONLY" | while read f; do cp bench/work/${f%%-*}/"$f" picked/; done; ls -lh picked
       - uses: actions/upload-artifact@v4
         with: { name: scenes, path: picked, retention-days: 7 }
+  record:
+    needs: scenes
+    if: ${{ inputs.record != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/download-artifact@v4
+        with: { name: scenes, path: bench/work/scenes }
+      - env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CONFIGS: ${{ inputs.record }}
+          PARALLEL: ${{ inputs.parallel }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          which ffmpeg >/dev/null || { sudo apt-get update -q >/dev/null; sudo apt-get install -qy ffmpeg >/dev/null; }
+          pip install -q websockets numpy soundfile faster-whisper
+          cd bench/work && python ../record.py scenes records "$CONFIGS" "$PARALLEL"
+          for f in scenes/*.wav; do ffmpeg -v error -i "$f" -c:a aac -b:a 64k "${f%.wav}.m4a"; done
+          save() { rm -rf .git; git init -qb recordings; git add records scenes/*.json scenes/*.m4a; git -c user.name=ci -c user.email=ci@localhost commit -qm "$1"; git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" recordings; }
+          save звук
+          python ../words.py records
+          save слова
   run:
     needs: scenes
-    if: ${{ !inputs.dry }}
+    if: ${{ !inputs.dry && inputs.record == '' }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
