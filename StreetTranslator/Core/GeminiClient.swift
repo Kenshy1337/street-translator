@@ -38,8 +38,6 @@ final class GeminiClient {
     var onSent: ((Int) -> Void)?
     var onFatal: ((String) -> Void)?
     var onLog: ((String) -> Void)?
-    /// Сеанс готов и слышит звук начиная с этого кусочка.
-    var onStart: ((Int) -> Void)?
 
     private let apiKey: String
     private let model: String
@@ -56,8 +54,6 @@ final class GeminiClient {
     private var pending: [Data] = []
     /// Последние три секунды: повторим их, если сеанс придётся начать заново.
     private var recent: [Data] = []
-    /// Сколько кусочков всего просили отправить.
-    private var total = 0
     private let maxPending = 100 // 10 секунд
 
     init(apiKey: String, model: String, targetLanguage: String, voice: String? = nil, instruction: String? = nil,
@@ -90,7 +86,6 @@ final class GeminiClient {
         queue.async {
             guard !self.isStopped else { return }
             self.pending.append(contentsOf: chunks)
-            self.total += chunks.count
             if self.pending.count > self.maxPending {
                 self.pending.removeFirst(self.pending.count - self.maxPending)
             }
@@ -162,7 +157,6 @@ final class GeminiClient {
                         if event == .ready {
                             self.isReady = true
                             self.failures = 0
-                            self.onStart?(self.total - self.pending.count)
                             self.flush()
                         }
                         self.onEvent?(event)

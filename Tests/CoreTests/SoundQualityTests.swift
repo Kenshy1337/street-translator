@@ -214,7 +214,9 @@ final class SpeakerTests: XCTestCase {
                 for (i, start) in sentences.enumerated() where start + delay - 0.5 >= time && start + delay - 0.5 < time + 0.25 {
                     add(duet.translation(" Фраза\(i)\(speaker.label) конец.", speaker))
                 }
-                add(duet.audio((0..<6000).map { sound(time + Double($0) / 24_000 - delay, speaker == .woman ? 1 : -1) }, speaker))
+                // Приходит с опозданием до 0,1 с, как по сети.
+                let late = Double((step * 7 + speaker.rawValue * 3) % 5) * 0.025
+                add(duet.audio((0..<6000).map { sound(time + Double($0) / 24_000 - delay, speaker == .woman ? 1 : -1) }, speaker, at: time + 0.25 + 0.97 + late))
             }
             add(each(time, &duet))
         }
@@ -224,8 +226,8 @@ final class SpeakerTests: XCTestCase {
     func testDuetSwitchesBetweenSentences() {
         for manDelay in [0, 0.4, -0.4] {
             var duet = Duet()
-            _ = duet.started(.woman, at: 0)
-            _ = duet.started(.man, at: 0)
+            _ = duet.started(.woman, at: 0.97)
+            _ = duet.started(.man, at: 0.97)
             // Она говорит две фразы, он две, она одну. Перевод отстаёт на полторы секунды.
             let output = feed(&duet, sentences: [2, 3.5, 5, 6.5, 8],
                               turns: [.init(speaker: .woman, start: 0.5), .init(speaker: .man, start: 3.5), .init(speaker: .woman, start: 6.5)],
@@ -240,15 +242,15 @@ final class SpeakerTests: XCTestCase {
     func testDuetSurvivesLostAndRestartedSessions() {
         // Мужской сеанс не дали: всё говорит женский.
         var alone = Duet()
-        _ = alone.started(.woman, at: 0)
+        _ = alone.started(.woman, at: 0.97)
         _ = alone.lost(.man)
         let output = feed(&alone, sentences: [2, 3.5, 5], turns: [.init(speaker: .man, start: 0.5), .init(speaker: .woman, start: 3.5)], original: [2, 3.4, 5])
         XCTAssertEqual(Double(output.samples.filter { $0 > 0.1 }.count) / 24_000, 3.9, accuracy: 0.1)
 
         // Звучащий сеанс пропал посреди речи: продолжает второй.
         var duet = Duet()
-        _ = duet.started(.woman, at: 0)
-        _ = duet.started(.man, at: 0)
+        _ = duet.started(.woman, at: 0.97)
+        _ = duet.started(.man, at: 0.97)
         let rest = feed(&duet, sentences: [2, 3.5, 5, 6.5], turns: [.init(speaker: .woman, start: 0.5)], original: [2, 3.4, 5]) { time, duet in
             time == 4 ? duet.lost(.woman) : Duet.Output()
         }
@@ -271,9 +273,6 @@ final class SpeakerTests: XCTestCase {
         let server = try MockGemini(countsAnyLoudSpeech: true)
         let client = GeminiClient(apiKey: "test", model: "m", targetLanguage: "ru", endpoint: server.url)
         defer { client.stop(); server.stop() }
-        var starts: [Int] = []
-        let lock = NSLock()
-        client.onStart = { start in lock.withLock { starts.append(start) } }
         for _ in 0..<50 { client.send([MockGemini.speech]) }
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(server.received, 50)
@@ -281,7 +280,6 @@ final class SpeakerTests: XCTestCase {
         client.send([MockGemini.speech])
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(server.received, 81, "три секунды повторены")
-        XCTAssertEqual(lock.withLock { starts }, [0, 20])
     }
 
     /// Второй сеанс не дали: перевод продолжается одним.

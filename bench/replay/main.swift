@@ -67,7 +67,7 @@ for file in try FileManager.default.contentsOfDirectory(atPath: scenes.path).sor
                 duet.original(event.text, event.speaker)
                 if event.speaker == .woman { moments.append(["time": event.time, "kind": "original", "text": event.text]) }
             case "translation": take(duet.translation(event.text, event.speaker), event.time)
-            default: take(duet.audio(event.samples, event.speaker), event.time)
+            default: take(duet.audio(event.samples, event.speaker, at: event.time), event.time)
             }
             if duet.onAir != before { log += String(format: "%.2f ЗВУЧИТ %@\n", event.time, duet.onAir.label) }
         }

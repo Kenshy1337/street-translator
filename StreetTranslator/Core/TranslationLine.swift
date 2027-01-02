@@ -40,7 +40,6 @@ final class TranslationLine {
     private var guards: [LanguageGuard]
     private var dead: Set<Int> = []
     private var lastVoice: TimeInterval = -.infinity
-    private var sentChunks = 0
     /// Заговорил другой: следующую фразу оригинала покажем с новой строки.
     private var breaksOriginal = false
     private var originalEnds = true
@@ -94,10 +93,6 @@ final class TranslationLine {
             self.queue.async { self.cost.sent(Double(bytes / 2) / GeminiProtocol.inputRate) }
         }
         client.onLog = { [weak self] in self?.note($0, index) }
-        client.onStart = { [weak self] chunk in
-            guard let self, let speaker = Speaker(rawValue: index) else { return }
-            self.queue.async { if let output = self.duet?.started(speaker, at: Double(chunk) * 0.1) { self.take(output) } }
-        }
         client.onFatal = { [weak self] reason in
             guard let self else { return }
             self.queue.async { self.lost(index, reason) }
@@ -158,20 +153,20 @@ final class TranslationLine {
             if wasOpen != gate.isOpen { note(gate.isOpen ? "речь началась" : "речь закончилась") }
             if chunkCount % 10 == 0 { note(String(format: "вход %.0f дБ, похоже на речь %.0f%%", levelDb, confidence * 100)) }
         }
-        send(toSend)
+        send(toSend, at: now)
         cost.listened(0.1)
         onUpdate?()
     }
 
-    private func send(_ chunks: [Data]) {
+    private func send(_ chunks: [Data], at now: TimeInterval) {
         guard !chunks.isEmpty else { return }
-        for chunk in chunks where duet != nil {
-            if let turn = tracker.process(PCM.decodeInt16(chunk), at: Double(sentChunks) * 0.1) {
+        for (index, chunk) in chunks.enumerated() where duet != nil {
+            // Начало речи уходит пачкой, но прозвучало оно раньше.
+            if let turn = tracker.process(PCM.decodeInt16(chunk), at: now - Double(chunks.count - index) * 0.1) {
                 note("говорит \(turn.speaker.label)")
                 breaksOriginal = true
                 if let output = duet?.turn(turn) { take(output) }
             }
-            sentChunks += 1
         }
         clients.forEach { $0.send(chunks) }
     }
@@ -189,7 +184,9 @@ final class TranslationLine {
     private func handle(_ event: GeminiProtocol.ServerEvent, _ index: Int) {
         let speaker = Speaker(rawValue: index) ?? .woman
         switch event {
-        case .ready: note("Gemini готов", index)
+        case .ready:
+            note("Gemini готов", index)
+            if let output = duet?.started(speaker, at: ProcessInfo.processInfo.systemUptime) { take(output) }
         case .language(let code):
             guard code != language else { return }
             language = code
@@ -260,7 +257,7 @@ final class TranslationLine {
             if level > -50 { note(String(format: "звук Gemini %d мс, %.0f дБ, в очереди %.2f с", samples.count / 24, level, output.remaining), index) }
         }
         let before = duet?.onAir
-        if let output = duet?.audio(samples, speaker) { take(output) } else if systemVoice == nil { play(samples) }
+        if let output = duet?.audio(samples, speaker, at: now) { take(output) } else if systemVoice == nil { play(samples) }
         if let after = duet?.onAir, after != before { note("звучит \(after.label)") }
     }
 

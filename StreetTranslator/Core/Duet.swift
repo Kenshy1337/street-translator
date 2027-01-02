@@ -3,8 +3,9 @@ import Foundation
 /// Два переводчика слышат весь разговор: один говорит женским голосом и в женском роде, другой — мужским.
 /// Фразы у них одинаковые, поэтому в каждый момент слышен только нужный, и ничего не теряется.
 ///
-/// Gemini идёт по часам входящего звука: секунда на входе — секунда на выходе. Поэтому всё здесь
-/// меряется одной шкалой, секундами отправленного звука. Правила подобраны на записях: bench/README.md.
+/// Gemini выдаёт звук ровно, секунда за секунду, даже когда молчит. Поэтому всё здесь меряется
+/// обычным временем: когда человек заговорил и какому моменту отвечает каждый кусочек перевода.
+/// Правила подобраны на записях: bench/README.md.
 struct Duet {
     struct Output: Equatable {
         var samples: [Float] = []
@@ -20,7 +21,10 @@ struct Duet {
     private struct Session {
         var isReady = false
         var isLost = false
-        var position: TimeInterval = 0   // сколько звука пришло
+        /// Какому моменту отвечает конец пришедшего звука.
+        var position: TimeInterval = 0
+        /// Насколько `position` отставала от часов на последних кусочках.
+        var leads: [TimeInterval] = []
         var audio: [Float] = []
         var audioStart: TimeInterval = 0
         var words: [Word] = []
@@ -36,6 +40,8 @@ struct Duet {
     private static let rate = GeminiProtocol.outputRate
     private static let frame = 240 // 10 мс
     private static let quietDb: Float = -42
+    /// Без задержек сети кусочек приходит через столько после своего момента.
+    private static let delivery = 0.97
     /// Перевод новой реплики начинается через 0,2–3,7 с после неё самой.
     private static let earliest = 0.2, latest = 3.7
     private static let stops = Set(".!?…。！？।")
@@ -50,8 +56,9 @@ struct Duet {
     private var handover: (cut: TimeInterval, isExact: Bool)?
     private var lastShown: Speaker?
 
-    /// Сеанс подключился и слышит звук начиная с `position`.
-    mutating func started(_ speaker: Speaker, at position: TimeInterval) -> Output {
+    /// Сеанс подключился.
+    mutating func started(_ speaker: Speaker, at now: TimeInterval) -> Output {
+        let position = now - Self.delivery
         let output = onAir == speaker ? emit(upTo: self[speaker].position, words: self[speaker].words.count) : Output()
         self[speaker] = Session(isReady: true, position: position, audioStart: position, turnWord: position)
         if onAir == speaker {
@@ -122,9 +129,11 @@ struct Duet {
         self[speaker].endsSentence = bare.last.map(Self.stops.contains) ?? false
     }
 
-    mutating func audio(_ samples: [Float], _ speaker: Speaker) -> Output {
+    mutating func audio(_ samples: [Float], _ speaker: Speaker, at now: TimeInterval) -> Output {
+        if self[speaker].leads.isEmpty { shift(speaker, by: now - Self.delivery - self[speaker].position) }
         self[speaker].audio += samples
         self[speaker].position += Double(samples.count) / Self.rate
+        keepTime(speaker, now)
         let output = advance()
         // Прошлое нужно, только чтобы второй мог начать свою фразу с начала.
         let keep = onAir == speaker && handover == nil ? playhead : min(playhead, self[speaker].position) - 6
@@ -137,6 +146,26 @@ struct Duet {
     }
 
     // MARK: -
+
+    /// Сверяет часы сеанса. Раньше срока звук прийти не может, а опоздать может: верим самому быстрому из последних кусочков.
+    private mutating func keepTime(_ speaker: Speaker, _ now: TimeInterval) {
+        self[speaker].leads = Array((self[speaker].leads + [self[speaker].position - now]).suffix(8))
+        let error = -Self.delivery - self[speaker].leads.max()!
+        guard error < -0.02 || (error > 0.05 && self[speaker].leads.count == 8) else { return }
+        self[speaker].leads = self[speaker].leads.map { $0 + error }
+        shift(speaker, by: error)
+    }
+
+    private mutating func shift(_ speaker: Speaker, by delta: TimeInterval) {
+        self[speaker].position += delta
+        self[speaker].audioStart += delta
+        self[speaker].turnWord += delta
+        self[speaker].originalEnds = self[speaker].originalEnds.map { $0 + delta }
+        self[speaker].words = self[speaker].words.map { Word(text: $0.text, at: $0.at + delta, startsSentence: $0.startsSentence) }
+        guard onAir == speaker else { return }
+        playhead += delta
+        if let handover { self.handover = (handover.cut + delta, handover.isExact) }
+    }
 
     private subscript(speaker: Speaker) -> Session {
         get { sessions[speaker.rawValue] }

@@ -18,7 +18,7 @@ enum Speaker: Int, CaseIterable {
 struct SpeakerTracker {
     struct Turn: Equatable {
         let speaker: Speaker
-        /// Начало реплики по часам отправленного звука.
+        /// Когда человек заговорил.
         let start: TimeInterval
     }
 
