@@ -31,8 +31,8 @@ jobs:
         env: { LANGS: "${{ inputs.langs }}", PER: "${{ inputs.per_lang }}" }
         run: |
           sudo apt-get install -qy espeak-ng >/dev/null
-          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q "kokoro>=0.9" "misaki[en,ja]" soundfile scipy numpy
+          pip install -q "torch==2.7.1" --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "kokoro>=0.9" "misaki[en,ja]" "transformers<5" soundfile scipy numpy
           python -m unidic download >/dev/null
           python bench/make.py bench/work/scenes "$LANGS" "$PER"
       - env: { ONLY: "${{ inputs.only }}" }
