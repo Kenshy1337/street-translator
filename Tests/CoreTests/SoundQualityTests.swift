@@ -241,6 +241,17 @@ final class SpeakerTests: XCTestCase {
         }
     }
 
+    /// Gemini склеил две фразы в одну: счёт не сходится, но переключения остаются на местах.
+    func testDuetIgnoresMergedSentences() {
+        var duet = Duet()
+        _ = duet.started(.woman, at: 0.97)
+        _ = duet.started(.man, at: 0.97)
+        let output = feed(&duet, sentences: [2, 3.5, 5, 6.5, 8],
+                          turns: [.init(speaker: .woman, start: 0.5), .init(speaker: .man, start: 3), .init(speaker: .woman, start: 6)],
+                          original: [1.2, 1.6, 2, 2.6, 4, 4.6, 5.2, 5.6, 8])
+        XCTAssertEqual(output.text, " дом стоитж. кот спитж.\nлес шумитм. мяч летитм.\nснег идётж.")
+    }
+
     func testDuetSurvivesLostAndRestartedSessions() {
         // Мужской сеанс не дали: всё говорит женский.
         var alone = Duet()

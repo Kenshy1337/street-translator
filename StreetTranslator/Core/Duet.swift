@@ -42,8 +42,11 @@ struct Duet {
     private static let quietDb: Float = -42
     /// Без задержек сети кусочек приходит через столько после своего момента.
     private static let delivery = 0.97
-    /// Перевод новой реплики начинается через 0,2–3,7 с после неё самой.
-    private static let earliest = 0.2, latest = 3.7
+    /// Перевод новой реплики начинается через 0,2–4 с после неё самой.
+    private static let earliest = 0.2, latest = 4.0
+    /// Раньше этого фраза может ещё относиться к прошлому человеку: сверяемся со счётом фраз.
+    /// Дольше ждать нельзя: Gemini иногда склеивает две фразы в одну, и счёт не сойдётся.
+    private static let doubtful = 1.3
     private static let stops = Set(".!?…。！？।")
 
     private var sessions = [Session(), Session()]
@@ -221,7 +224,10 @@ struct Duet {
     private mutating func take(_ speaker: Speaker, from start: TimeInterval, word: Int?) {
         let index = word ?? self[speaker].words.firstIndex { $0.at >= start - 0.7 } ?? self[speaker].words.count
         self[speaker].shown = index
-        self[speaker].turnWord = index < self[speaker].words.count ? self[speaker].words[index].at : start
+        // Вступили посреди фразы: реплика всё равно началась с её начала, иначе собьётся счёт для следующей.
+        let words = self[speaker].words
+        let first = index < words.count && words[index].startsSentence ? index : words[..<index].lastIndex(where: \.startsSentence)
+        self[speaker].turnWord = first.map { words[$0].at } ?? start
         onAir = speaker
         playhead = start
         handover = nil
@@ -257,7 +263,7 @@ struct Duet {
         for (index, word) in session.words.enumerated() where word.startsSentence && word.at >= session.turnWord - 0.01 {
             let lag = word.at - change.start
             if lag > Self.latest { return nil }
-            if lag >= Self.earliest, done >= need || lag > 2.5, !isRepeat(speaker, index) { return index }
+            if lag >= Self.earliest, done >= need || lag > Self.doubtful, !isRepeat(speaker, index) { return index }
             done += 1
         }
         return nil
