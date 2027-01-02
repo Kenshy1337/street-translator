@@ -1,0 +1,26 @@
+name: Words
+on:
+  workflow_dispatch:
+    inputs:
+      branch: { description: Ветка с записями, default: recordings }
+      only: { description: Часть имени записи (регулярка), default: "." }
+permissions:
+  contents: write
+jobs:
+  words:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.branch }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          which ffmpeg >/dev/null || { sudo apt-get update -q >/dev/null; sudo apt-get install -qy ffmpeg >/dev/null; }
+          pip install -q numpy faster-whisper
+          git clone -q --depth 1 -b "$BRANCH" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" rec
+          python bench/words.py rec/records "$ONLY"
+          cd rec && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm слова && git push -q
