@@ -5,7 +5,7 @@ enum Speaker: Int, CaseIterable {
 
     var other: Speaker { self == .woman ? .man : .woman }
     var label: String { self == .woman ? "ж" : "м" }
-    var voice: String { self == .woman ? "Kore" : "Charon" }
+    var voice: String { self == .woman ? "Kore" : "Enceladus" }
 
     /// Сеанс слышит всех, но каждого переводит в своём роде. Без этого Gemini переводит любое «я» в мужском.
     var instruction: String {

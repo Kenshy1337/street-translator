@@ -13,7 +13,7 @@ CONFIGS = {
     "womanA": ("Kore", A("a woman", "feminine", "She refers to herself")),
     "manA": ("Charon", A("a man", "masculine", "He refers to himself")),
     "womanB": ("Kore", B("feminine", "a woman")),
-    "manB": ("Charon", B("masculine", "a man")),
+    "manB": ("Enceladus", B("masculine", "a man")),
 }
 
 
