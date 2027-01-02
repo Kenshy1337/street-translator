@@ -25,7 +25,14 @@ async def record(scene, config, out):
     if hint: setup["systemInstruction"] = {"parts": [{"text": hint}]}
     x, _ = sf.read(scene, dtype="int16")
     x = np.concatenate([x, np.random.default_rng(1).integers(-4, 4, 16000 * 12, dtype="int16")])
-    events, audio = [], []
+    events, audio, sent = [], [], 0
+    # Когда какой кусочек уходит. С GATE=1 — как в приложении: начало речи пачкой, в конце пауза без отправки и снова речь.
+    plan = [(i / 16000, x[i:i + 1600]) for i in range(0, len(x), 1600)]
+    if os.environ.get("GATE"):
+        end = len(x) // 1600 - 120 + 55
+        plan = [(max(t, 1.3), c) for t, c in plan[:end]]
+        later = end * 0.1 + 6
+        plan += [(later + max(i * 0.1, 1.3), x[i * 1600:(i + 1) * 1600]) for i in range(min(200, end))]
     async with websockets.connect(URL, additional_headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, max_size=None) as ws:
         await ws.send(json.dumps({"setup": setup}))
         first = json.loads(await asyncio.wait_for(ws.recv(), 20))
@@ -33,6 +40,7 @@ async def record(scene, config, out):
         start = time.monotonic()
 
         async def listen():
+            nonlocal sent
             async for raw in ws:
                 m, t = json.loads(raw), round(time.monotonic() - start, 3)
                 if "usageMetadata" in m: events.append([t, "usage", m["usageMetadata"]])
@@ -44,15 +52,16 @@ async def record(scene, config, out):
                 for part in (c.get("modelTurn") or {}).get("parts", []):
                     if "inlineData" in part:
                         pcm = np.frombuffer(base64.b64decode(part["inlineData"]["data"]), dtype="<i2")
-                        events.append([t, "audio", len(pcm)]); audio.append(pcm)
+                        events.append([t, "audio", len(pcm), round(sent, 1)]); audio.append(pcm)
                 for key in c:
                     if key not in ("inputTranscription", "outputTranscription", "modelTurn"): events.append([t, key, c[key]])
 
         ear = asyncio.create_task(listen())
-        for i in range(0, len(x), 1600):
-            await asyncio.sleep(max(0, start + i / 16000 - time.monotonic()))
+        for when, chunk in plan:
+            await asyncio.sleep(max(0, start + when - time.monotonic()))
             if ear.done(): ear.result(); break
-            await ws.send(json.dumps({"realtimeInput": {"audio": {"data": base64.b64encode(x[i:i + 1600].tobytes()).decode(), "mimeType": "audio/pcm;rate=16000"}}}))
+            await ws.send(json.dumps({"realtimeInput": {"audio": {"data": base64.b64encode(chunk.tobytes()).decode(), "mimeType": "audio/pcm;rate=16000"}}}))
+            sent += 0.1
         ear.cancel()
     name = f"{scene.stem}.{config}"
     (out / f"{name}.json").write_text(json.dumps(events, ensure_ascii=False))

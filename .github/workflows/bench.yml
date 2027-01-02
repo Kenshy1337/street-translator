@@ -8,6 +8,7 @@ on:
       variants: { default: "default" }
       parallel: { default: "2" }
       record: { description: Только записать ответы Gemini (настройки через запятую), default: "" }
+      gate: { description: Запись с паузами и пачками как в приложении, type: boolean, default: false }
       dry: { description: Без Gemini, type: boolean, default: false }
 permissions:
   contents: write
@@ -66,6 +67,7 @@ jobs:
       - env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CONFIGS: ${{ inputs.record }}
+          GATE: ${{ inputs.gate && '1' || '' }}
           PARALLEL: ${{ inputs.parallel }}
           GH_TOKEN: ${{ github.token }}
         run: |
