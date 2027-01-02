@@ -10,7 +10,7 @@
   ["f","No, I was in the kitchen. I did not touch anything.","Нет, я была на кухне. Я ничего не трогала.",["был","трогал"]],
   ["m","Strange. I checked every pocket twice.","Странно. Я дважды проверил каждый карман.",["проверил|проверял"]],
   ["f","Wait, I found them! They were under the newspaper.","Подожди, я нашла их! Они были под газетой.",["нашёл"]],
-  ["m","Thank you. I was ready to call a locksmith.","Спасибо. Я был готов вызвать мастера по замкам.",["был|готов"]],
+  ["m","Thank you. I was ready to call a locksmith.","Спасибо. Я был готов вызвать мастера по замкам.",["был|готов|собирался"]],
   ["f","You owe me a coffee. I was late because of you.","С тебя кофе. Я опоздала из-за тебя.",["опоздал"]]]},
  {"name":"en-noise","lang":"en","voices":{"f":"af_bella","m":"am_fenrir"},"gap":0.5,"noise":"street","turns":[
   ["f","Excuse me, I got lost. I walked around this square three times.","Извините, я заблудилась. Я обошла эту площадь три раза.",["заблудился|потерялся","обошёл|прошёл|ходил"]],

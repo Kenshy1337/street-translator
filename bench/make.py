@@ -112,6 +112,8 @@ def dialogs(out):
             x = np.concatenate([np.asarray(r.audio) for r in pipes[voice[0]](text, voice=voice)]).astype("float64")
             parts.append((resample_poly(x, 2, 3), sex, text, ref, words))
         save(out, f"play-{d['name']}", d["lang"], parts, d["gap"], d.get("noise"), np.random.default_rng(7))
+        for sex in "fm":  # те же реплики, но говорит только один
+            save(out, f"solo-{sex}-{d['name']}", d["lang"], [p for p in parts if p[1] == sex], 1.5, d.get("noise"), np.random.default_rng(7))
 
 
 if __name__ == "__main__":

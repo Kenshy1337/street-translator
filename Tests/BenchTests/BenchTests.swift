@@ -9,6 +9,7 @@ final class BenchTests: XCTestCase {
         let name: String
         var voice: String?
         var instruction: String?
+        var bySex = false
     }
 
     private static let variants = [
@@ -19,6 +20,8 @@ final class BenchTests: XCTestCase {
         masculine forms for a man's voice.
         """),
         Variant(name: "fixed", voice: "Kore"),
+        // Для сцен solo-f и solo-m: сеанс знает, кто говорит.
+        Variant(name: "sex", bySex: true),
     ]
 
     private struct Moment: Codable { let time: Double; let kind: String; let text: String }
@@ -77,7 +80,13 @@ final class BenchTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let log = try SessionLog(folder: folder.appending(path: "log"))
-        let client = GeminiClient(apiKey: key, model: model, targetLanguage: "ru", voice: variant.voice, instruction: variant.instruction)
+        var instruction = variant.instruction
+        if variant.bySex {
+            instruction = scene.lastPathComponent.hasPrefix("solo-f")
+                ? "The speaker is a woman. She refers to herself with feminine grammatical forms (Russian: я сделала, я рада, я была)."
+                : "The speaker is a man. He refers to himself with masculine grammatical forms (Russian: я сделал, я рад, я был)."
+        }
+        let client = GeminiClient(apiKey: key, model: model, targetLanguage: "ru", voice: variant.voice, instruction: instruction)
         let line = try TranslationLine(source: .phone, client: client, queue: DispatchQueue(label: "bench"), log: log)
 
         let start = ProcessInfo.processInfo.systemUptime

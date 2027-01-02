@@ -72,6 +72,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: results, path: bench/work/results }
       - run: |
+          which ffmpeg >/dev/null || { sudo apt-get update -q >/dev/null; sudo apt-get install -qy ffmpeg >/dev/null; }
           pip install -q faster-whisper praat-parselmouth sacrebleu soundfile numpy scipy
           python bench/score.py bench/work
           cat bench/work/report.md >> "$GITHUB_STEP_SUMMARY"

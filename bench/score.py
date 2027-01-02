@@ -1,5 +1,5 @@
 """Ставит оценки тому, что записал BenchTests. Итог: report.md и scores.json."""
-import difflib, json, pathlib, re, statistics, sys
+import difflib, json, pathlib, re, statistics, subprocess, sys
 import numpy as np, parselmouth, soundfile as sf
 from sacrebleu.metrics import CHRF
 from scipy.signal import resample_poly
@@ -73,6 +73,11 @@ def holes(x, rate):
     return count
 
 
+def decode(path):
+    data = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ar", "24000", "-ac", "1", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(data, dtype="float32").astype("float64")
+
+
 def score(folder, whisper):
     name, variant = folder.name.rsplit(".", 1)
     scene = json.loads((base / "scenes" / f"{name}.json").read_text())
@@ -81,36 +86,43 @@ def score(folder, whisper):
     said = "".join(m["text"] for m in text if m["kind"] == "translation")
     heard_in = "".join(m["text"] for m in text if m["kind"] == "original")
     x, rate = sf.read(folder / "heard.wav", dtype="float64")
+    raw = [decode(f) for f in sorted((folder / "log").iterdir()) if "2-gemini" in f.name]
     log = (folder / "log" / "events.txt").read_text()
 
     segments, _ = whisper.transcribe(resample_poly(x, 2, 3).astype("float32"), language="ru", word_timestamps=True, condition_on_previous_text=False)
-    words = [w for s in segments for w in s.words]
-    pieces = []
-    for w in words:
-        if pieces and w.start - pieces[-1]["end"] < 0.35 and not re.search(r"[.!?…]$", pieces[-1]["text"]):
-            pieces[-1]["text"] += w.word; pieces[-1]["end"] = w.end
-        else:
-            pieces.append(dict(text=w.word.strip(), start=w.start, end=w.end))
+    heard = [w for s in segments for w in s.words if norm(w.word)]
+    spoken = " ".join(w.word.strip() for w in heard).replace("Продолжение следует...", "")
+    # Предложения берём из текста Gemini, а время каждого — из того, что реально прозвучало.
+    pieces, flat = [], []
+    for sentence in re.findall(r"[^.!?…]+[.!?…]*", said):
+        if norm(sentence):
+            flat += [(len(pieces), w) for w in norm(sentence).split()]
+            pieces.append(dict(text=sentence.strip(), words=[]))
+    match = difflib.SequenceMatcher(None, [w for _, w in flat], [norm(w.word).replace(" ", "") for w in heard], autojunk=False)
+    for i, j, n in match.get_matching_blocks():
+        for k in range(n): pieces[flat[i + k][0]]["words"].append(heard[j + k])
+    for p in pieces:
+        p["start"], p["end"] = (p["words"][0].start, p["words"][-1].end) if p["words"] else (None, None)
     owner = assign(pieces, turns)
 
     source, srate = sf.read(base / "scenes" / f"{name}.wav", dtype="float64")
     rows = []
     for i, t in enumerate(turns):
         mine = [p for p, o in zip(pieces, owner) if o == i]
-        spoken = " ".join(p["text"] for p in mine)
+        mine_text = " ".join(p["text"] for p in mine)
+        mine = [p for p in mine if p["words"]]
         votes = [(pitch(x[int(p["start"] * rate):int(p["end"] * rate)], rate), p["end"] - p["start"]) for p in mine]
         votes = [v for v in votes if v[0]]
         good = sum(d for hz, d in votes if sex_of(hz) == t["sex"])
         src = pitch(source[int(t["start"] * srate):int(t["end"] * srate)], srate)
-        m, f = grammar(spoken, t["words"])
-        rows.append(dict(sex=t["sex"], ref=t["ref"], spoken=spoken, like=round(like(spoken, t["ref"])),
+        m, f = grammar(mine_text, t["words"])
+        rows.append(dict(sex=t["sex"], ref=t["ref"], spoken=mine_text, like=round(like(mine_text, t["ref"])),
                          source_hz=src and round(src), voice_hz=[round(v[0]) for v in votes],
                          voice_right=round(good / sum(d for _, d in votes), 2) if votes else None,
                          his=m, hers=f, delay=round(mine[0]["start"] - t["start"], 1) if mine else None))
-    found = [r for r in rows if r["spoken"]]
+    found = [r for r in rows if r["delay"] is not None]
     right = sum(r["hers"] if r["sex"] == "f" else r["his"] for r in rows)
     wrong = sum(r["his"] if r["sex"] == "f" else r["hers"] for r in rows)
-    spoken = " ".join(p["text"] for p in pieces)
     return dict(
         name=name, variant=variant, lang=scene["lang"], noise=scene["noise"],
         hearing=round(same(heard_in, " ".join(t["text"] for t in turns))),
@@ -122,7 +134,7 @@ def score(folder, whisper):
         meter_right=[float(sex_of(r["source_hz"]) == r["sex"]) for r in rows if r["source_hz"]],
         gender_right=right, gender_wrong=wrong,
         delay=statistics.median([r["delay"] for r in found]) if found else None,
-        holes=holes(x, rate), clicks=clicks(x), clipped=int(np.sum(np.abs(x) > 0.995)),
+        holes=holes(x, rate), clicks=clicks(x), raw_holes=sum(holes(r, 24000) for r in raw), raw_clicks=sum(clicks(r) for r in raw), clipped=int(np.sum(np.abs(x) > 0.995)),
         underruns=log.count("ОБРЫВ"), reconnects=log.count("соединение закрыто"),
         text=said, original=heard_in, turns=rows)
 
@@ -139,12 +151,12 @@ if __name__ == "__main__":
     (base / "scores.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
 
     mean = lambda v: f"{100 * sum(v) / len(v):.0f}%" if v else "–"
-    lines = ["| вариант | сцен | слух | перевод | голос=текст | голос того пола | род верный | пропущено реплик | задержка, с | провалы | щелчки | обрывы |", "|" + "---|" * 12]
+    lines = ["| вариант | сцен | слух | перевод | голос=текст | голос того пола | род верный | пропущено реплик | задержка, с | провалы (у Gemini) | щелчки (у Gemini) | обрывы |", "|" + "---|" * 12]
     for variant in sorted({r["variant"] for r in out}):
         rs = [r for r in out if r["variant"] == variant]
         avg = lambda k: f"{statistics.mean(r[k] for r in rs if r[k] is not None):.0f}"
         g, b = sum(r["gender_right"] for r in rs), sum(r["gender_wrong"] for r in rs)
-        lines.append(f"| {variant} | {len(rs)} | {avg('hearing')} | {avg('translation')} | {avg('voice_matches_text')} | {mean([v for r in rs for v in r['voice_right']])} | {g}/{g + b} | {sum(r['missed'] for r in rs)} | {statistics.mean(r['delay'] for r in rs if r['delay'] is not None):.1f} | {sum(r['holes'] for r in rs)} | {sum(r['clicks'] for r in rs)} | {sum(r['underruns'] for r in rs)} |")
+        lines.append(f"| {variant} | {len(rs)} | {avg('hearing')} | {avg('translation')} | {avg('voice_matches_text')} | {mean([v for r in rs for v in r['voice_right']])} | {g}/{g + b} | {sum(r['missed'] for r in rs)} | {statistics.mean(r['delay'] for r in rs if r['delay'] is not None):.1f} | {sum(r['holes'] for r in rs)} ({sum(r['raw_holes'] for r in rs)}) | {sum(r['clicks'] for r in rs)} ({sum(r['raw_clicks'] for r in rs)}) | {sum(r['underruns'] for r in rs)} |")
     lines += ["", "Сам измеритель пола на исходных голосах: " + mean([v for r in out for v in r["meter_right"]])]
     (base / "report.md").write_text("\n".join(lines))
     print("\n".join(lines))
